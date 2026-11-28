@@ -206,6 +206,18 @@ function createAppCard(appDoc, app, type) {
       Package: ${escapeHTML(app.packageName || "N/A")}
     </p>
 
+    ${type === "published" ? `
+      <div style="margin-top:16px;padding:15px;border:1px solid #dbe5f2;border-radius:12px;background:#f8fbff">
+        <h4 style="margin:0 0 10px;color:#1769E0">App access links</h4>
+        <label style="display:block;font-size:13px;font-weight:700;margin:8px 0 5px">Download Link (optional)</label>
+        <input data-link="download" type="url" value="${escapeHTML(app.downloadUrl || "")}" placeholder="https://..." style="box-sizing:border-box;width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:8px">
+        <label style="display:block;font-size:13px;font-weight:700;margin:12px 0 5px">Online Link (optional)</label>
+        <input data-link="online" type="url" value="${escapeHTML(app.onlineUrl || "")}" placeholder="https://..." style="box-sizing:border-box;width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:8px">
+        <p style="font-size:12px;color:#64748b;margin:8px 0 0">Dono links ya sirf ek link add kar sakte hain. Dono khaali hon to action buttons hide rahenge.</p>
+        <button type="button" data-action="save-links" style="margin-top:12px;background:#1769E0;color:white;border:0;padding:11px 16px;border-radius:9px;font-weight:bold">Save links</button>
+      </div>
+    ` : ""}
+
     <div style="margin-top:18px">
       <h4 style="margin-bottom:10px">
         App Screenshots (${screenshots.length})
@@ -285,6 +297,37 @@ function createAppCard(appDoc, app, type) {
   } else {
     card.querySelector('[data-action="promote"]').onclick = () =>
       togglePromotion(appDoc.id, isFeatured);
+
+    card.querySelector('[data-action="save-links"]').onclick = async event => {
+      const button = event.currentTarget;
+      const downloadInput = card.querySelector('[data-link="download"]');
+      const onlineInput = card.querySelector('[data-link="online"]');
+      const cleanUrl = value => {
+        const raw = String(value || '').trim();
+        if (!raw) return '';
+        try { const parsed = new URL(raw); return parsed.protocol === 'https:' ? parsed.href : null; }
+        catch { return null; }
+      };
+      const downloadUrl = cleanUrl(downloadInput.value);
+      const onlineUrl = cleanUrl(onlineInput.value);
+      if (downloadUrl === null || onlineUrl === null) {
+        alert('Please enter valid HTTPS links, or leave a field empty.');
+        return;
+      }
+      button.disabled = true;
+      button.textContent = 'Saving...';
+      try {
+        await updateDoc(doc(db, 'apps', appDoc.id), { downloadUrl, onlineUrl, linksUpdatedAt: serverTimestamp() });
+        app.downloadUrl = downloadUrl;
+        app.onlineUrl = onlineUrl;
+        button.textContent = '✓ Saved';
+        setTimeout(() => { button.disabled = false; button.textContent = 'Save links'; }, 1300);
+      } catch (error) {
+        button.disabled = false;
+        button.textContent = 'Save links';
+        alert('Could not save links: ' + error.message);
+      }
+    };
   }
 
   return card;

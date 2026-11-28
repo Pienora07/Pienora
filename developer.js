@@ -212,30 +212,35 @@ function renderSubmitForm() {
       <input name="packageName" required
         placeholder="com.example.myapp">
 
-      <label>Download Link (MediaFire) *</label>
-      <input name="downloadUrl" type="url" required
+      <label>Download Link (MediaFire) — optional</label>
+      <input name="downloadUrl" type="url"
         placeholder="https://www.mediafire.com/...">
+
+      <label>Online Web Link — optional</label>
+      <input name="onlineUrl" type="url"
+        placeholder="https://example.com or https://your-web-app.com">
+      <p class="dev-hint">Add either link or both. Online links open inside Pienora when the website allows embedding; otherwise users can open them in a new tab.</p>
 
       <div style="
         border:1px solid #dce8fa;background:#f5f9ff;
         padding:15px;border-radius:12px;margin-top:22px;
       ">
         <h3 style="margin:0 0 7px;color:#1769e0">
-          App Screenshots *
+          App Screenshots (Optional)
         </h3>
 
         <p class="dev-hint">
-          Add at least 2 screenshots. You can add up to 5.
-          Use direct HTTPS image links.
+          Screenshots are optional. You can add up to 5, or leave all fields empty.
+          Use direct HTTPS image links if you have screenshots.
         </p>
 
-        <label>Screenshot 1 URL *</label>
+        <label>Screenshot 1 URL (Optional)</label>
         <input class="dev-screenshot-input" type="url"
-          placeholder="https://example.com/screenshot1.jpg" required>
+          placeholder="https://example.com/screenshot1.jpg">
 
-        <label>Screenshot 2 URL *</label>
+        <label>Screenshot 2 URL (Optional)</label>
         <input class="dev-screenshot-input" type="url"
-          placeholder="https://example.com/screenshot2.jpg" required>
+          placeholder="https://example.com/screenshot2.jpg">
 
         <label>Screenshot 3 URL (Optional)</label>
         <input class="dev-screenshot-input" type="url"
@@ -311,22 +316,33 @@ async function submitApp(event) {
     .map(validHTTPSUrl);
 
   if (screenshots.some(url => !url)) {
-    alert("Please enter valid HTTPS screenshot URLs.");
+    alert("Please enter valid HTTPS screenshot URLs, or leave the fields empty.");
     return;
   }
 
-  if (screenshots.length < 2 || screenshots.length > 5) {
-    alert("Please add at least 2 and at most 5 screenshots.");
+  if (screenshots.length > 5) {
+    alert("You can add up to 5 screenshots.");
     return;
   }
 
   const data = new FormData(form);
 
   const iconUrl = validHTTPSUrl(data.get("iconUrl"));
-  const downloadUrl = validHTTPSUrl(data.get("downloadUrl"));
+  const rawDownloadUrl = String(data.get("downloadUrl") || "").trim();
+  const rawOnlineUrl = String(data.get("onlineUrl") || "").trim();
+  const downloadUrl = rawDownloadUrl ? validHTTPSUrl(rawDownloadUrl) : "";
+  const onlineUrl = rawOnlineUrl ? validHTTPSUrl(rawOnlineUrl) : "";
 
-  if (!iconUrl || !downloadUrl) {
-    alert("Icon and download links must be valid HTTPS URLs.");
+  if (!iconUrl) {
+    alert("Please enter a valid HTTPS app icon URL.");
+    return;
+  }
+  if ((rawDownloadUrl && !downloadUrl) || (rawOnlineUrl && !onlineUrl)) {
+    alert("Download and Online links must be valid HTTPS URLs.");
+    return;
+  }
+  if (!downloadUrl && !onlineUrl) {
+    alert("Please add at least one link: Download or Online.");
     return;
   }
 
@@ -351,6 +367,7 @@ async function submitApp(event) {
       version: String(data.get("version")).trim(),
       packageName,
       downloadUrl,
+      onlineUrl,
       screenshots,
       status: "pending",
       isFeatured: false,
