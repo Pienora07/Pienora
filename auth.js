@@ -7,7 +7,7 @@ import {
 
 import {
   doc,
-  getDoc,
+  getDocFromServer,
   setDoc,
   updateDoc,
   serverTimestamp
@@ -15,40 +15,54 @@ import {
 
 import { auth, db, OperationType, handleFirestoreError } from "./firebase.js";
 
-async function syncUserProfile(user) {
-  if (!db || !user?.uid || !user.emailVerified) return;
-  const path = `users/${user.uid}`;
-  const ref = doc(db, "users", user.uid);
-  const fullName = (user.displayName || user.email?.split("@")[0] || "Pienora User").trim().slice(0, 100);
-  const email = (user.email || "").trim().slice(0, 254);
-  const photoURL = user.photoURL && user.photoURL.startsWith("https://")
-    ? user.photoURL.slice(0, 500)
-    : "";
+const pendingProfileSyncs = new Map();
 
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        fullName: fullName.length >= 2 ? fullName : "Pienora User",
-        email,
-        photoURL,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
-      });
-    } else {
-      await updateDoc(ref, {
-        fullName: fullName.length >= 2 ? fullName : "Pienora User",
-        email,
-        photoURL,
-        updatedAt: serverTimestamp()
-      });
-    }
-  } catch (error) {
-    if (error?.code === "permission-denied" || String(error?.message || "").includes("Missing or insufficient permissions")) {
-      handleFirestoreError(error, OperationType.WRITE, path);
-    }
-    console.warn("Could not sync user profile:", error);
+function syncUserProfile(user) {
+  if (!db || !user?.uid || !user.emailVerified) return Promise.resolve();
+  if (pendingProfileSyncs.has(user.uid)) {
+    return pendingProfileSyncs.get(user.uid);
   }
+
+  const task = (async () => {
+    const path = `users/${user.uid}`;
+    const ref = doc(db, "users", user.uid);
+    const rawName = (user.displayName || user.email?.split("@")[0] || "Pienora User").trim().slice(0, 100);
+    const fullName = rawName.length >= 2 ? rawName : "Pienora User";
+    const email = (user.email || "").trim().slice(0, 254);
+    const photoURL = user.photoURL && user.photoURL.startsWith("https://")
+      ? user.photoURL.slice(0, 500)
+      : "";
+
+    try {
+      const snap = await getDocFromServer(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          fullName,
+          email,
+          photoURL,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await updateDoc(ref, {
+          fullName,
+          email,
+          photoURL,
+          updatedAt: serverTimestamp()
+        });
+      }
+    } catch (error) {
+      if (error?.code === "permission-denied" || String(error?.message || "").includes("Missing or insufficient permissions")) {
+        handleFirestoreError(error, OperationType.WRITE, path);
+      }
+      console.warn("Could not sync user profile:", error);
+    } finally {
+      pendingProfileSyncs.delete(user.uid);
+    }
+  })();
+
+  pendingProfileSyncs.set(user.uid, task);
+  return task;
 }
 
 function createAuthUI() {

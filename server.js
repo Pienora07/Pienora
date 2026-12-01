@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { ONLINE_WEB_APPS } from "./online-sites.js";
+import { LEGACY_PUBLISHED_APPS } from "./legacy-apps.js";
 import {
   SEO_COLLECTIONS,
   SEO_COLLECTION_BY_SLUG,
@@ -55,7 +56,7 @@ const APPS_BY_ID = new Map();
 const APPS_BY_SLUG = new Map();
 const APPS_BY_CATEGORY = new Map(CATEGORIES.map(c => [c, []]));
 
-for (const entry of ONLINE_WEB_APPS) {
+for (const entry of [...LEGACY_PUBLISHED_APPS, ...ONLINE_WEB_APPS]) {
   APPS_BY_ID.set(entry.id, entry);
   APPS_BY_SLUG.set(entry.slug, entry);
   const bucket = APPS_BY_CATEGORY.get(entry.category) || APPS_BY_CATEGORY.get("Other");

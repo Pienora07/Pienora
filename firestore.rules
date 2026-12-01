@@ -25,6 +25,11 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isStaticAppId(id) {
+      return id.matches('^online-[0-9]+$') ||
+        id in ['4rAYzAbwK2ehItpECAY3', '9fippKH07DRyBIoN5VcF', 'Q5rsWeazv0CzGXtkb4YT', 'SpBGGsSWvhAKHnFocYQu'];
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -212,7 +217,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         !('updatedAt' in incoming()) &&
         (
-          incoming().appId.matches('^online-[0-9]+$') ||
+          isStaticAppId(incoming().appId) ||
           exists(/databases/$(database)/documents/apps/$(incoming().appId))
         );
       allow update: if isVerifiedUser() &&
@@ -231,18 +236,18 @@ service cloud.firestore {
     }
 
     match /appStats/{appId} {
-      allow get: if isValidId(appId) && appId.matches('^online-[0-9]+$');
+      allow get: if isValidId(appId) && isStaticAppId(appId);
       allow list: if existing().appId is string;
       allow create: if isVerifiedUser() &&
         isValidId(appId) &&
-        appId.matches('^online-[0-9]+$') &&
+        isStaticAppId(appId) &&
         isValidAppStat(incoming()) &&
         incoming().appId == appId &&
         incoming().clicks == 1 &&
         incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() &&
         isValidId(appId) &&
-        appId.matches('^online-[0-9]+$') &&
+        isStaticAppId(appId) &&
         isValidAppStat(incoming()) &&
         incoming().appId == existing().appId &&
         incoming().clicks == existing().clicks + 1 &&

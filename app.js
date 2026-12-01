@@ -1,12 +1,13 @@
 import { db, auth, OperationType, handleFirestoreError } from "./firebase.js";
-import { collection, getDocs, query, where, addDoc, doc, setDoc, updateDoc, increment, serverTimestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+import { collection, getDocs, query, where, addDoc, doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { openLogin, watchAuth, logoutUser } from "./auth.js";
 import { openDeveloperDashboard } from "./developer.js";
 import { ONLINE_WEB_APPS } from "./online-sites.js?v=3";
+import { LEGACY_PUBLISHED_APPS } from "./legacy-apps.js?v=3";
 import { normText, getSearchWords, matchesSearch, searchApps, SEO_COLLECTION_BY_SLUG, getCollectionApps } from "./seo-collections.js?v=3";
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
-let allApps = [...ONLINE_WEB_APPS], selectedCategory = "All", activeCollection = null, currentUser = null, visibleCount = PAGE_SIZE, searchPageLimit = 60;
+let allApps = [...LEGACY_PUBLISHED_APPS, ...ONLINE_WEB_APPS], selectedCategory = "All", activeCollection = null, currentUser = null, visibleCount = PAGE_SIZE, searchPageLimit = 60;
 if ($("year")) $("year").textContent = new Date().getFullYear();
 const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function https(v){try{const u=new URL(v);return u.protocol==="https:"?u.href:""}catch{return ""}}
@@ -121,7 +122,7 @@ async function loadApps(){
       document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x.dataset.category===mapped));
     }
   }
-  allApps=[...ONLINE_WEB_APPS];
+  allApps=[...LEGACY_PUBLISHED_APPS, ...ONLINE_WEB_APPS];
   renderApps();
   if(!$("searchPage")?.hidden)renderSearchPage();
   const initialParam=getInitialRouteParam();
@@ -140,17 +141,19 @@ async function loadApps(){
           statsMap.set(d.id, Number(data.clicks) || 0);
         });
       }
-      const hydratedOnline = ONLINE_WEB_APPS.map(item => {
+      const hydrateWithStats = item => {
         const extraClicks = statsMap.get(item.id) || 0;
         return extraClicks ? { ...item, downloads: (Number(item.baseDownloads ?? item.downloads) || 0) + extraClicks } : item;
-      });
+      };
+      const hydratedLegacy = LEGACY_PUBLISHED_APPS.map(hydrateWithStats);
+      const hydratedOnline = ONLINE_WEB_APPS.map(hydrateWithStats);
       let firebaseApps = [];
       if (appsResult.status === "fulfilled") {
         firebaseApps = appsResult.value.docs.map(d=>({id:d.id,...d.data()}));
       } else {
         try { handleFirestoreError(appsResult.reason, OperationType.LIST, "apps"); } catch {}
       }
-      allApps=[...firebaseApps,...hydratedOnline];
+      allApps=[...firebaseApps, ...hydratedLegacy, ...hydratedOnline];
       renderApps();
       if(!$("searchPage")?.hidden)renderSearchPage();
       const sharedParam=getInitialRouteParam();
@@ -267,7 +270,7 @@ function showSuggestions(){
 function hideSuggestions(){const b=$("searchSuggestions");if(b){b.hidden=true;$("searchInput")?.setAttribute("aria-expanded","false")}}
 async function fetchAppReviews(appId){
   const targetApp = allApps.find(x => x.id === appId);
-  const seed = targetApp?.isCuratedWebApp && Array.isArray(targetApp.seedReviews) ? targetApp.seedReviews : [];
+  const seed = (targetApp?.isCuratedWebApp || targetApp?.isLegacyApp) && Array.isArray(targetApp.seedReviews) ? targetApp.seedReviews : [];
   if(!db)return seed;
   let realReviews = [];
   try {
@@ -303,18 +306,15 @@ async function recordRealClick(a){
   const counter=$("detailsDownloadCount");if(counter)counter.textContent=current.toLocaleString();
   if(!db||!auth?.currentUser?.emailVerified)return;
   try{
-    if(!a.isCuratedWebApp){
+    if(!a.isCuratedWebApp && !a.isLegacyApp){
       await updateDoc(doc(db,"apps",a.id),{downloads:increment(1)});
     }else{
       const statRef=doc(db,"appStats",a.id);
-      try{
+      const statSnap=await getDoc(statRef);
+      if(!statSnap.exists()){
+        await setDoc(statRef,{appId:a.id,clicks:1,updatedAt:serverTimestamp()});
+      }else{
         await updateDoc(statRef,{clicks:increment(1),updatedAt:serverTimestamp()});
-      }catch(updateErr){
-        if(updateErr?.code==="not-found"){
-          await setDoc(statRef,{appId:a.id,clicks:1,updatedAt:serverTimestamp()});
-        }else{
-          throw updateErr;
-        }
       }
     }
   }catch(err){
