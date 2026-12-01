@@ -26,6 +26,3 @@ Pienora — Discover More. Do More.
 Official Website: https://pienora07.github.io/Pienora/
 
 Thank you for being part of our journey. Your support helps Pienora grow! 💙
-
-## Online directory update
-The homepage now includes a searchable and filterable directory of online tools and websites. Directory cards open official services in a new browser tab and do not offer APK/download actions. The existing Firebase configuration and Firestore collections were left unchanged. Curated directory credit: Saqib Rajput.
