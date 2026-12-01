@@ -1,0 +1,264 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII isolated per owner.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Display name of the registered user."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "User email address."
+        },
+        "mobile": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Optional mobile number."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional HTTPS profile avatar URL."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": ["fullName", "email", "createdAt"]
+    },
+    "PublishedApp": {
+      "title": "PublishedApp",
+      "description": "Developer-submitted application record reviewed by Pienora admins.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 70
+        },
+        "developerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "developerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "iconUrl": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 500
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Tools",
+            "Entertainment",
+            "Education",
+            "Games",
+            "Social",
+            "Photography",
+            "Business",
+            "Productivity",
+            "Music & Audio",
+            "Personalization",
+            "Finance",
+            "Weather",
+            "Other"
+          ]
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "packageName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150,
+          "pattern": "^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$"
+        },
+        "downloadUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "onlineUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "screenshots": {
+          "type": "array",
+          "description": "Up to 5 HTTPS screenshot URLs."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "published", "rejected"]
+        },
+        "isFeatured": {
+          "type": "boolean"
+        },
+        "downloads": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reviewedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "featuredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "linksUpdatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "developerName",
+        "developerId",
+        "iconUrl",
+        "description",
+        "category",
+        "version",
+        "packageName",
+        "downloadUrl",
+        "onlineUrl",
+        "screenshots",
+        "status",
+        "isFeatured",
+        "downloads",
+        "createdAt"
+      ]
+    },
+    "AppReview": {
+      "title": "AppReview",
+      "description": "Public user rating and comment for a curated or published app.",
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "rating": {
+          "type": "integer"
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "appId",
+        "userId",
+        "userName",
+        "rating",
+        "comment",
+        "createdAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin role assignment document.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "createdAt"]
+    },
+    "AppStat": {
+      "title": "AppStat",
+      "description": "Real click telemetry counter for catalog web apps.",
+      "type": "object",
+      "properties": {
+        "appId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "clicks": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["appId", "clicks", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles isolated to the owner or verified admin."
+    },
+    "/apps/{appId}": {
+      "schema": { "$ref": "#/entities/PublishedApp" },
+      "description": "Developer-submitted apps with pending/published/rejected moderation lifecycle."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/AppReview" },
+      "description": "Public user ratings and reviews for apps."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Server-managed admin allowlist."
+    },
+    "/appStats/{appId}": {
+      "schema": { "$ref": "#/entities/AppStat" },
+      "description": "Real incremental click counts for curated catalog apps."
+    }
+  }
+}

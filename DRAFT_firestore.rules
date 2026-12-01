@@ -1,0 +1,254 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'www.ranagrajput925@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isHttpsUrl(url) {
+      return url is string && url.size() >= 8 && url.size() <= 500 && url.matches('^https://.+');
+    }
+
+    function isOptionalHttpsUrl(url) {
+      return url is string && (url.size() == 0 || isHttpsUrl(url));
+    }
+
+    function isValidCategory(cat) {
+      return cat is string && cat.size() <= 40 && cat in [
+        'Tools',
+        'Entertainment',
+        'Education',
+        'Games',
+        'Social',
+        'Photography',
+        'Business',
+        'Productivity',
+        'Music & Audio',
+        'Personalization',
+        'Finance',
+        'Weather',
+        'Other'
+      ];
+    }
+
+    function isValidScreenshots(shots) {
+      return shots is list &&
+        shots.size() <= 5 &&
+        (shots.size() == 0 || isHttpsUrl(shots[0]));
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['fullName', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['fullName', 'email', 'mobile', 'photoURL', 'createdAt', 'updatedAt']) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 20)) &&
+        (!('photoURL' in data) || isOptionalHttpsUrl(data.photoURL)) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidApp(data) {
+      return data.keys().hasAll([
+          'name', 'developerName', 'developerId', 'iconUrl', 'description',
+          'category', 'version', 'packageName', 'downloadUrl', 'onlineUrl',
+          'screenshots', 'status', 'isFeatured', 'downloads', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'developerName', 'developerId', 'iconUrl', 'description',
+          'category', 'version', 'packageName', 'downloadUrl', 'onlineUrl',
+          'screenshots', 'status', 'isFeatured', 'downloads', 'createdAt',
+          'reviewedAt', 'featuredAt', 'linksUpdatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 70 &&
+        data.developerName is string && data.developerName.size() >= 1 && data.developerName.size() <= 60 &&
+        isValidId(data.developerId) &&
+        isHttpsUrl(data.iconUrl) &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 1500 &&
+        isValidCategory(data.category) &&
+        data.version is string && data.version.size() >= 1 && data.version.size() <= 40 &&
+        data.packageName is string && data.packageName.size() >= 3 && data.packageName.size() <= 150 &&
+        data.packageName.matches('^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$') &&
+        isOptionalHttpsUrl(data.downloadUrl) &&
+        isOptionalHttpsUrl(data.onlineUrl) &&
+        (data.downloadUrl.size() > 0 || data.onlineUrl.size() > 0) &&
+        isValidScreenshots(data.screenshots) &&
+        data.status in ['pending', 'published', 'rejected'] &&
+        data.isFeatured is bool &&
+        data.downloads is int && data.downloads >= 0 &&
+        data.createdAt is timestamp &&
+        (!('reviewedAt' in data) || data.reviewedAt is timestamp) &&
+        (!('featuredAt' in data) || data.featuredAt == null || data.featuredAt is timestamp) &&
+        (!('linksUpdatedAt' in data) || data.linksUpdatedAt is timestamp);
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['appId', 'userId', 'userName', 'rating', 'comment', 'createdAt']) &&
+        data.keys().hasOnly(['appId', 'userId', 'userName', 'rating', 'comment', 'createdAt', 'updatedAt']) &&
+        isValidId(data.appId) &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.comment is string && data.comment.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidAppStat(data) {
+      return data.keys().hasAll(['appId', 'clicks', 'updatedAt']) &&
+        data.keys().hasOnly(['appId', 'clicks', 'updatedAt']) &&
+        isValidId(data.appId) &&
+        data.clicks is int && data.clicks >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, write: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        (!('updatedAt' in incoming()) || incoming().updatedAt == request.time) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'email', 'mobile', 'photoURL', 'updatedAt']);
+      allow delete: if isAdmin();
+    }
+
+    match /apps/{appId} {
+      allow get: if isValidId(appId) && (
+        existing().status == 'published' ||
+        (isSignedIn() && existing().developerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status == 'published' ||
+        (isSignedIn() && existing().developerId == request.auth.uid) ||
+        isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(appId) &&
+        isValidApp(incoming()) &&
+        incoming().developerId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().isFeatured == false &&
+        incoming().downloads == 0 &&
+        incoming().createdAt == request.time &&
+        !('reviewedAt' in incoming()) &&
+        !('featuredAt' in incoming()) &&
+        !('linksUpdatedAt' in incoming());
+      allow update: if isValidId(appId) &&
+        isValidApp(incoming()) &&
+        incoming().developerId == existing().developerId &&
+        incoming().createdAt == existing().createdAt && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'reviewedAt', 'isFeatured', 'featuredAt',
+              'downloadUrl', 'onlineUrl', 'linksUpdatedAt'
+            ])
+          ) ||
+          (
+            isVerifiedUser() &&
+            existing().status == 'published' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['downloads']) &&
+            incoming().downloads == existing().downloads + 1
+          )
+        );
+      allow delete: if isValidId(appId) && isAdmin();
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if existing().appId is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        !('updatedAt' in incoming()) &&
+        (
+          incoming().appId.matches('^online-[0-9]+$') ||
+          exists(/databases/$(database)/documents/apps/$(incoming().appId))
+        );
+      allow update: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().appId == existing().appId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'updatedAt']);
+      allow delete: if isValidId(reviewId) && (
+        (isVerifiedUser() && existing().userId == request.auth.uid) ||
+        isAdmin()
+      );
+    }
+
+    match /appStats/{appId} {
+      allow get: if isValidId(appId) && appId.matches('^online-[0-9]+$');
+      allow list: if existing().appId is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(appId) &&
+        appId.matches('^online-[0-9]+$') &&
+        isValidAppStat(incoming()) &&
+        incoming().appId == appId &&
+        incoming().clicks == 1 &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(appId) &&
+        appId.matches('^online-[0-9]+$') &&
+        isValidAppStat(incoming()) &&
+        incoming().appId == existing().appId &&
+        incoming().clicks == existing().clicks + 1 &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['clicks', 'updatedAt']);
+      allow delete: if false;
+    }
+  }
+}

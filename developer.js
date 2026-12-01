@@ -1,5 +1,5 @@
 
-import { auth, db } from "./firebase.js";
+import { auth, db, OperationType, handleFirestoreError } from "./firebase.js";
 
 import {
   collection,
@@ -98,7 +98,7 @@ function closeDeveloperDashboard() {
 }
 
 export function openDeveloperDashboard() {
-  if (!auth.currentUser) {
+  if (!auth?.currentUser || !db) {
     alert("Please login first to access Developer Dashboard.");
     return;
   }
@@ -300,8 +300,8 @@ function renderSubmitForm() {
 async function submitApp(event) {
   event.preventDefault();
 
-  const user = auth.currentUser;
-  if (!user) {
+  const user = auth?.currentUser;
+  if (!user || !db) {
     alert("Please login first.");
     return;
   }
@@ -386,6 +386,7 @@ async function submitApp(event) {
   } catch (error) {
     console.error(error);
     alert("Submission failed: " + error.message);
+    try { handleFirestoreError(error, OperationType.CREATE, "apps"); } catch {}
 
   } finally {
     if (submitButton.isConnected) {
@@ -397,7 +398,7 @@ async function submitApp(event) {
 
 async function loadMySubmissions() {
   const content = document.getElementById("devContent");
-  if (!content || !auth.currentUser) return;
+  if (!content || !auth?.currentUser || !db) return;
 
   content.innerHTML = "<p>Loading your submissions...</p>";
 
@@ -487,6 +488,7 @@ async function loadMySubmissions() {
         Could not load submissions: ${escapeHTML(error.message)}
       </p>
     `;
+    try { handleFirestoreError(error, OperationType.LIST, "apps"); } catch {}
   }
 }
 

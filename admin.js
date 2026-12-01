@@ -1,5 +1,5 @@
 
-import { auth, db } from "./firebase.js";
+import { auth, db, OperationType, handleFirestoreError } from "./firebase.js";
 
 import {
   onAuthStateChanged
@@ -15,8 +15,12 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
-const ADMIN_UID = "rnKdPtUyFKhTRwV6WfKf8VdSnat1";
+const ADMIN_EMAIL = "www.ranagrajput925@gmail.com";
 const adminBtn = document.getElementById("adminBtn");
+
+function isAdminUser(user) {
+  return !!user && user.emailVerified === true && user.email === ADMIN_EMAIL;
+}
 
 let dashboardCreated = false;
 
@@ -39,16 +43,18 @@ function safeImage(url) {
   }
 }
 
-onAuthStateChanged(auth, user => {
-  const isAdmin = !!user && user.uid === ADMIN_UID;
+if (auth) {
+  onAuthStateChanged(auth, user => {
+    const isAdmin = isAdminUser(user);
 
-  if (adminBtn) adminBtn.hidden = !isAdmin;
+    if (adminBtn) adminBtn.hidden = !isAdmin;
 
-  if (!isAdmin) {
-    dashboardCreated = false;
-    document.getElementById("adminDashboard")?.remove();
-  }
-});
+    if (!isAdmin) {
+      dashboardCreated = false;
+      document.getElementById("adminDashboard")?.remove();
+    }
+  });
+}
 
 function showImagePreview(url) {
   const safeUrl = safeImage(url);
@@ -314,8 +320,13 @@ function createAppCard(appDoc, app, type) {
         alert('Please enter valid HTTPS links, or leave a field empty.');
         return;
       }
+      if (!downloadUrl && !onlineUrl) {
+        alert('Please keep at least one link (Download or Online).');
+        return;
+      }
       button.disabled = true;
       button.textContent = 'Saving...';
+      const path = `apps/${appDoc.id}`;
       try {
         await updateDoc(doc(db, 'apps', appDoc.id), { downloadUrl, onlineUrl, linksUpdatedAt: serverTimestamp() });
         app.downloadUrl = downloadUrl;
@@ -325,7 +336,11 @@ function createAppCard(appDoc, app, type) {
       } catch (error) {
         button.disabled = false;
         button.textContent = 'Save links';
-        alert('Could not save links: ' + error.message);
+        try {
+          handleFirestoreError(error, OperationType.UPDATE, path);
+        } catch (wrapped) {
+          alert('Could not save links: ' + wrapped.message);
+        }
       }
     };
   }
@@ -373,6 +388,7 @@ async function loadPendingApps() {
     count.textContent = "Could not load applications.";
     container.textContent = error.message;
     console.error(error);
+    try { handleFirestoreError(error, OperationType.LIST, "apps"); } catch {}
   }
 }
 
@@ -415,6 +431,7 @@ async function loadPublishedApps() {
     count.textContent = "Could not load published apps.";
     container.textContent = error.message;
     console.error(error);
+    try { handleFirestoreError(error, OperationType.LIST, "apps"); } catch {}
   }
 }
 
@@ -442,6 +459,7 @@ async function changeStatus(appId, status) {
   } catch (error) {
     alert("Action failed: " + error.message);
     console.error(error);
+    try { handleFirestoreError(error, OperationType.UPDATE, `apps/${appId}`); } catch {}
   }
 }
 
@@ -470,12 +488,13 @@ async function togglePromotion(appId, currentlyFeatured) {
   } catch (error) {
     console.error(error);
     alert("Promotion failed: " + error.message);
+    try { handleFirestoreError(error, OperationType.UPDATE, `apps/${appId}`); } catch {}
   }
 }
 
 if (adminBtn) {
   adminBtn.addEventListener("click", () => {
-    if (auth.currentUser?.uid !== ADMIN_UID) {
+    if (!auth || !db || !isAdminUser(auth.currentUser)) {
       alert("Admin access denied.");
       return;
     }

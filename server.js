@@ -22,7 +22,9 @@ const HOST = "0.0.0.0";
 const BUILD_DATE = new Date().toISOString().slice(0, 10);
 const DEFAULT_IMAGE = "https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png";
 
-const INDEX_HTML = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+const INDEX_HTML = fs
+  .readFileSync(path.join(__dirname, "index.html"), "utf8")
+  .replace(/(["'])\.\//g, "$1/");
 
 const CATEGORIES = [
   "Games",
@@ -84,7 +86,13 @@ const BLOCKED_FILES = new Set([
   "/package.json",
   "/package-lock.json",
   "/.env",
-  "/.env.example"
+  "/.env.example",
+  "/firestore.rules",
+  "/draft_firestore.rules",
+  "/security_spec.md",
+  "/firestore.rules.test.ts",
+  "/firebase-blueprint.json",
+  "/eslint.config.js"
 ]);
 
 function escapeHtml(value = "") {
@@ -105,8 +113,17 @@ function getOrigin(req) {
   return `${proto}://${host}`;
 }
 
+function formatClicks(n) {
+  const num = Number(n) || 0;
+  if (num >= 1000) return `${(num / 1000).toFixed(num >= 10000 ? 0 : 1).replace(/\.0$/, "")}k`;
+  return String(num);
+}
+
 function renderSsrCard(entry) {
-  return `<article class="app-card"><div class="app-card-top"><img class="app-icon" src="${escapeHtml(entry.iconUrl)}" alt="${escapeHtml(entry.name)} icon" loading="lazy"><div class="app-info"><h3>${escapeHtml(entry.name)}</h3><p>${escapeHtml(entry.developerName)}</p></div></div><p class="app-description">${escapeHtml(entry.description)}</p><div class="app-card-bottom"><span class="app-category">${escapeHtml(entry.category)}</span><div class="app-card-actions"><a class="view-app" href="/app/${escapeHtml(entry.slug)}" data-app="${escapeHtml(entry.id)}">View app</a></div></div></article>`;
+  const metaParts = [entry.developerName];
+  if (entry.seedRating) metaParts.push(`★ ${Number(entry.seedRating).toFixed(1)}`);
+  if (Number(entry.downloads) > 0) metaParts.push(`${formatClicks(entry.downloads)} clicks`);
+  return `<article class="app-card"><div class="app-card-top"><img class="app-icon" src="${escapeHtml(entry.iconUrl)}" alt="${escapeHtml(entry.name)} icon" loading="lazy"><div class="app-info"><h3>${escapeHtml(entry.name)}</h3><p>${escapeHtml(metaParts.join(" · "))}</p></div></div><p class="app-description">${escapeHtml(entry.description)}</p><div class="app-card-bottom"><span class="app-category">${escapeHtml(entry.category)}</span><div class="app-card-actions"><a class="view-app" href="/app/${escapeHtml(entry.slug)}" data-app="${escapeHtml(entry.id)}">View app</a></div></div></article>`;
 }
 
 function metaDescSlice(text, max = 158) {
@@ -581,6 +598,19 @@ app.use((req, res, next) => {
     return res.status(404).send("Not found");
   }
   next();
+});
+
+app.get("/api/firebase-config", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({
+    apiKey: process.env.FIREBASE_API_KEY || "",
+    authDomain: process.env.FIREBASE_AUTH_DOMAIN || "",
+    projectId: process.env.FIREBASE_PROJECT_ID || "",
+    storageBucket: process.env.FIREBASE_STORAGE_BUCKET || "",
+    messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID || "",
+    appId: process.env.FIREBASE_APP_ID || "",
+    measurementId: process.env.FIREBASE_MEASUREMENT_ID || ""
+  });
 });
 
 app.get("/robots.txt", (req, res) => {
