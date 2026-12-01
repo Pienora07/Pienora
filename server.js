@@ -98,7 +98,7 @@ function renderSsrCard(entry) {
   return `<article class="app-card"><div class="app-card-top"><img class="app-icon" src="${escapeHtml(entry.iconUrl)}" alt="${escapeHtml(entry.name)} icon" loading="lazy"><div class="app-info"><h3>${escapeHtml(entry.name)}</h3><p>${escapeHtml(entry.developerName)}</p></div></div><p class="app-description">${escapeHtml(entry.description)}</p><div class="app-card-bottom"><span class="app-category">${escapeHtml(entry.category)}</span><div class="app-card-actions"><a class="view-app" href="/app/${escapeHtml(entry.slug)}" data-app="${escapeHtml(entry.id)}">View app</a></div></div></article>`;
 }
 
-function applyHeadMeta(html, { title, description, canonicalUrl, ogUrl, image = DEFAULT_IMAGE, imageAlt = "Pienora App Store", prevUrl = "", nextUrl = "", jsonLdList = [] }) {
+function applyHeadMeta(html, { title, description, keywords = "", canonicalUrl, ogUrl, image = DEFAULT_IMAGE, imageAlt = "Pienora App Store", prevUrl = "", nextUrl = "", jsonLdList = [] }) {
   let out = html
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(title)}</title>`)
     .replace(/<meta name="description" content="[^"]*">/i, `<meta name="description" content="${escapeHtml(description)}">`)
@@ -113,6 +113,7 @@ function applyHeadMeta(html, { title, description, canonicalUrl, ogUrl, image = 
     .replace(/<meta name="twitter:image:alt" content="[^"]*">/i, `<meta name="twitter:image:alt" content="${escapeHtml(imageAlt)}">`);
 
   const tags = [`  <link rel="canonical" href="${escapeHtml(canonicalUrl)}">`];
+  if (keywords) tags.push(`  <meta name="keywords" content="${escapeHtml(keywords)}">`);
   if (prevUrl) tags.push(`  <link rel="prev" href="${escapeHtml(prevUrl)}">`);
   if (nextUrl) tags.push(`  <link rel="next" href="${escapeHtml(nextUrl)}">`);
   for (const ld of jsonLdList) {
@@ -147,7 +148,7 @@ function buildFaqSchema() {
         name: "Are the browser games and earning platforms on Pienora free?",
         acceptedAnswer: {
           "@type": "Answer",
-          text: "Yes, Pienora indexes 4,500+ free web apps, 1,700+ instant online browser games, and 1,600+ legitimate online earning, freelance, and creator platforms."
+          text: "Yes, Pienora indexes 6,000+ free web apps, 1,700+ instant online browser games, and 1,600+ legitimate online earning, freelance, and creator platforms."
         }
       },
       {
@@ -169,9 +170,11 @@ function renderAppPage(req, matchedApp, origin) {
     ? `Play ${matchedApp.name} Free Online | Pienora Games`
     : `${matchedApp.name} — Free Online Web App | Pienora`;
   const baseDesc = matchedApp.description || `Explore ${matchedApp.name} online on Pienora.`;
-  const pageDesc = isGame
-    ? `${baseDesc} Play ${matchedApp.name} free online in your browser on Pienora (${matchedApp.developerName}) with zero downloads.`
-    : `${baseDesc} Open ${matchedApp.name} free online via Pienora (${matchedApp.category} · ${matchedApp.developerName}).`;
+  const pageDesc = /pienora/i.test(baseDesc)
+    ? baseDesc
+    : isGame
+      ? `${baseDesc} Play ${matchedApp.name} free online in your browser on Pienora (${matchedApp.developerName}) with zero downloads.`
+      : `${baseDesc} Open ${matchedApp.name} free online via Pienora (${matchedApp.category} · ${matchedApp.developerName}).`;
   const canonicalUrl = `${origin}/app/${encodeURIComponent(matchedApp.slug)}`;
   const appIcon = matchedApp.iconUrl || DEFAULT_IMAGE;
   const catSlug = slugifyCategory(matchedApp.category);
@@ -222,6 +225,7 @@ function renderAppPage(req, matchedApp, origin) {
   return applyHeadMeta(html, {
     title: pageTitle,
     description: pageDesc,
+    keywords: matchedApp.keywords || "",
     canonicalUrl,
     ogUrl: canonicalUrl,
     image: appIcon,
@@ -358,7 +362,7 @@ function renderHomePage(req, origin) {
   html = injectGrid(html, initialCards);
   return applyHeadMeta(html, {
     title: "Pienora — Free Web Apps, Games & Earning Store",
-    description: "Explore 4,500+ free web apps, browser games, AI tools, and online earning platforms on Pienora. Open apps instantly in your browser with no downloads.",
+    description: "Explore 6,000+ free web apps, browser games, AI tools, and online earning platforms on Pienora. Open apps instantly in your browser with no downloads.",
     canonicalUrl,
     ogUrl: canonicalUrl,
     jsonLdList: [homeCollectionSchema, buildFaqSchema()]
@@ -368,7 +372,7 @@ function renderHomePage(req, origin) {
 function sendSeoHtml(res, html) {
   res.set({
     "X-Robots-Tag": "index, follow, max-image-preview:large",
-    "Cache-Control": "public, max-age=300"
+    "Cache-Control": "no-cache, must-revalidate"
   });
   res.type("html").send(html);
 }
@@ -495,7 +499,12 @@ app.get(["/", "/index.html"], (req, res) => {
 
 app.use(express.static(__dirname, {
   extensions: ["html"],
-  maxAge: "1d"
+  maxAge: 0,
+  setHeaders(res, filePath) {
+    if (/\.(js|css|html|webmanifest)$/i.test(filePath)) {
+      res.setHeader("Cache-Control", "no-cache, must-revalidate");
+    }
+  }
 }));
 
 app.get("*", (req, res) => {

@@ -2,10 +2,10 @@ import { db } from "./firebase.js";
 import { collection, getDocs, query, where, addDoc, doc, getDoc, updateDoc, increment, serverTimestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { openLogin, watchAuth, logoutUser } from "./auth.js";
 import { openDeveloperDashboard } from "./developer.js";
-import { ONLINE_WEB_APPS } from "./online-sites.js";
+import { ONLINE_WEB_APPS } from "./online-sites.js?v=2";
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
-let allApps = [...ONLINE_WEB_APPS], selectedCategory = "All", currentUser = null, visibleCount = PAGE_SIZE;
+let allApps = [...ONLINE_WEB_APPS], selectedCategory = "All", currentUser = null, visibleCount = PAGE_SIZE, searchPageLimit = 60;
 if ($("year")) $("year").textContent = new Date().getFullYear();
 const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function https(v){try{const u=new URL(v);return u.protocol==="https:"?u.href:""}catch{return ""}}
@@ -65,9 +65,12 @@ function syncAppSeo(a){
   const title=isGame
     ? `Play ${a.name} Online Free — Web Game | Pienora`
     : `${a.name} — Free Online Web App | Pienora`;
-  const desc=isGame
-    ? `${a.description||"Play this web game on Pienora."} Play ${a.name} free online in your browser on Pienora (${a.developerName||"Developer"}) — no download required.`
-    : `${a.description||"Explore this app on Pienora."} Use ${a.name} online free on Pienora (${a.category||"Web App"}, ${a.developerName||"Developer"}).`;
+  const baseDesc=a.description||"Explore this app on Pienora.";
+  const desc=/pienora/i.test(baseDesc)
+    ? baseDesc
+    : isGame
+      ? `${baseDesc} Play ${a.name} free online in your browser on Pienora (${a.developerName||"Developer"}) — no download required.`
+      : `${baseDesc} Use ${a.name} online free on Pienora (${a.category||"Web App"}, ${a.developerName||"Developer"}).`;
   document.title=title;
   setMeta('meta[name="description"]',desc);
   setMeta('meta[property="og:title"]',title);
@@ -126,7 +129,60 @@ async function loadApps(){
     console.warn("Firebase apps unavailable, showing online directory:",e);
   }
 }
-function filtered(){const term=($("searchInput")?.value||"").toLowerCase().trim();return allApps.filter(a=>(selectedCategory==="All"||a.category===selectedCategory)&&[a.name,a.developerName,a.category,a.description,a.keywords,a.packageName,a.version].join(" ").toLowerCase().includes(term))}
+function normText(v){return String(v||"").toLowerCase().replace(/[-_/.,:+&]+/g," ").replace(/\s+/g," ").trim()}
+function stemWord(w){
+  if(w.length>4&&w.endsWith("ies"))return w.slice(0,-3)+"y";
+  if(w.length>4&&/(ches|shes|xes|zes|ses)$/.test(w))return w.slice(0,-2);
+  if(w.length>3&&w.endsWith("s")&&!w.endsWith("ss"))return w.slice(0,-1);
+  return w;
+}
+function getSearchWords(raw){return normText(raw).split(" ").filter(Boolean)}
+function wordInText(text,w){
+  if(text.includes(w))return true;
+  const s=stemWord(w);
+  return s!==w&&text.includes(s);
+}
+function wholeWordInText(text,w){
+  const padded=" "+text+" ";
+  if(padded.includes(" "+w+" "))return true;
+  const s=stemWord(w);
+  return s!==w&&padded.includes(" "+s+" ");
+}
+function matchesSearch(a,words){
+  if(!words.length)return true;
+  const h=normText([a.name,a.developerName,a.category,a.description,a.keywords,a.packageName,a.version].filter(Boolean).join(" "));
+  return words.every(w=>wordInText(h,w));
+}
+function searchScore(a,term,words){
+  const name=normText(a.name),kw=normText(a.keywords),desc=normText(a.description),cat=normText(a.category),dev=normText(a.developerName);
+  const wantsEarning=words.some(w=>["earn","earning","affiliate","affiliates","money","income","payout","freelance","partner","job","jobs"].includes(w));
+  let s=0;
+  if(name===term)s+=1000;else if(name.startsWith(term))s+=600;else if(name.includes(term))s+=350;
+  if(words.length>1&&words.every(w=>wholeWordInText(name,w)))s+=420;
+  else if(words.length>1&&words.every(w=>wordInText(name,w)))s+=200;
+  if(kw.includes(term))s+=180;
+  if(words.every(w=>wholeWordInText(kw,w)))s+=180;
+  else if(words.every(w=>wordInText(kw,w)))s+=120;
+  if(words.every(w=>wholeWordInText(name+" "+kw,w)))s+=140;
+  if(desc.includes(term))s+=90;
+  if(cat===term)s+=120;
+  for(const w of words){
+    if(wholeWordInText(name,w))s+=110;else if(wordInText(name,w))s+=35;
+    if(wholeWordInText(kw,w))s+=35;else if(wordInText(kw,w))s+=15;
+    if(wholeWordInText(desc,w))s+=18;else if(wordInText(desc,w))s+=6;
+    if(wordInText(dev,w))s+=5;
+  }
+  if(a.isEarning&&!wantsEarning)s-=500;
+  if(/\baffiliate(s)?\b|\bpartner(s)?\b/.test(name)&&!wantsEarning)s-=300;
+  if(a.isFeatured)s+=40;
+  return s;
+}
+function rankedSearch(arr,rawTerm){
+  const term=normText(rawTerm),words=getSearchWords(term);
+  if(!words.length)return sorted(arr);
+  return [...arr].filter(a=>matchesSearch(a,words)).map((a,idx)=>({a,s:searchScore(a,term,words),idx})).sort((x,y)=>y.s-x.s||x.idx-y.idx).map(x=>x.a);
+}
+function filtered(){const words=getSearchWords($("searchInput")?.value||"");return allApps.filter(a=>(selectedCategory==="All"||a.category===selectedCategory)&&matchesSearch(a,words))}
 function sorted(arr){const mode=$("sortSelect")?.value||"latest";return [...arr].sort((a,b)=>mode==="popular"?(Number(b.downloads)||0)-(Number(a.downloads)||0):mode==="name"?String(a.name||"").localeCompare(String(b.name||"")):(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0))}
 function shareUrl(idOrApp){const a=typeof idOrApp==="object"?idOrApp:allApps.find(x=>x.id===idOrApp);if(a?.slug)return `${location.origin}/app/${encodeURIComponent(a.slug)}`;const u=new URL(location.href);u.pathname="/";u.search="";u.hash="";u.searchParams.set("app",a?.id||idOrApp);return u.href}
 async function copyAppLink(id,name="this app"){
@@ -144,7 +200,7 @@ function openSearchPage(){
   document.querySelectorAll("main > section:not(#searchPage)").forEach(x=>x.setAttribute("hidden",""));
   page.hidden=false;document.querySelector("footer")?.setAttribute("hidden","");
   document.querySelectorAll(".nav-item").forEach(x=>x.classList.remove("selected"));$("navSearch")?.classList.add("selected");
-  renderSearchPage();setTimeout(()=>$("searchPageInput")?.focus(),40);
+  renderSearchPage(true);setTimeout(()=>$("searchPageInput")?.focus(),40);
 }
 function closeSearchPage(){
   const page=$("searchPage");if(!page)return;
@@ -159,20 +215,29 @@ function closeSearchPage(){
   document.querySelectorAll(".nav-item").forEach(x=>x.classList.remove("selected"));
   $("navHome")?.classList.add("selected");
 }
-function renderSearchPage(){
-  const term=($("searchPageInput")?.value||"").trim().toLowerCase();
-  const discover=$("searchDiscover"),wrap=$("searchResultsWrap"),results=$("searchResults"),popular=$("searchPopular");
-  if(!term){discover.hidden=false;wrap.hidden=true;if(popular){popular.innerHTML=sorted(allApps).slice(0,5).map(a=>card(a)).join("");bindCards(popular)}return}
+function renderSearchPage(resetLimit=true){
+  if(resetLimit)searchPageLimit=60;
+  const rawTerm=($("searchPageInput")?.value||"").trim(),term=normText(rawTerm);
+  const discover=$("searchDiscover"),wrap=$("searchResultsWrap"),results=$("searchResults"),popular=$("searchPopular"),titleEl=wrap?.querySelector(".search-results-title");
+  if(!term){discover.hidden=false;wrap.hidden=true;if(titleEl)titleEl.textContent="Search results";if(popular){popular.innerHTML=sorted(allApps).slice(0,5).map(a=>card(a)).join("");bindCards(popular)}return}
   discover.hidden=true;wrap.hidden=false;
-  const matches=sorted(allApps.filter(a=>[a.name,a.developerName,a.category,a.description,a.keywords,a.packageName,a.version].filter(Boolean).join(" ").toLowerCase().includes(term)));
-  results.innerHTML=matches.length?matches.slice(0,80).map(a=>card(a)).join(""):'<div class="search-suggestion-empty"><strong>No apps found</strong><span>Try another app name, category or developer.</span></div>';bindCards(results);
+  const matches=rankedSearch(allApps,term);
+  if(titleEl)titleEl.textContent=matches.length?`Search results (${matches.length})`:"Search results";
+  const visible=matches.slice(0,searchPageLimit),remaining=matches.length-visible.length;
+  results.innerHTML=matches.length
+    ? visible.map(a=>card(a)).join("")+(remaining>0?`<div style="grid-column:1/-1;display:flex;justify-content:center;margin-top:8px"><button type="button" id="loadMoreSearchBtn" class="login-btn">Show more results (${visible.length} of ${matches.length})</button></div>`:"")
+    : '<div class="search-suggestion-empty"><strong>No apps found</strong><span>Try another app name, category or developer.</span></div>';
+  bindCards(results);
+  $("loadMoreSearchBtn")?.addEventListener("click",()=>{searchPageLimit+=60;renderSearchPage(false)});
 }
 
 function renderApps(resetPage=false){
   if(resetPage)visibleCount=PAGE_SIZE;
   const normal=$("appsGrid"),fg=$("featuredGrid"),fs=$("featuredSection");
   if(!normal)return;
-  const list=sorted(filtered()),featured=list.filter(a=>a.isFeatured===true),others=list.filter(a=>a.isFeatured!==true);
+  const term=($("searchInput")?.value||"").trim(),mode=$("sortSelect")?.value||"latest";
+  const base=filtered();
+  const list=term&&mode==="latest"?rankedSearch(base,term):sorted(base),featured=list.filter(a=>a.isFeatured===true),others=list.filter(a=>a.isFeatured!==true);
   if(fg&&fs){fs.hidden=!featured.length;fg.innerHTML=featured.map(a=>card(a,true)).join("");bindCards(fg)}
   const visible=others.slice(0,visibleCount);
   const remaining=others.length-visible.length;
@@ -183,8 +248,8 @@ function renderApps(resetPage=false){
   if(empty){
     empty.hidden=list.length>0;
     if(!list.length){
-      const term=$("searchInput")?.value.trim();
-      empty.innerHTML=`<div class="no-results-icon">⌕</div><strong>No apps found</strong><span>${term?'We couldn’t find an app matching “'+esc(term)+'”. Try another name.':'No apps are available in this category yet.'}</span><button type="button" id="clearSearchBtn">Clear search</button>`;
+      const emptyTerm=$("searchInput")?.value.trim();
+      empty.innerHTML=`<div class="no-results-icon">⌕</div><strong>No apps found</strong><span>${emptyTerm?'We couldn’t find an app matching “'+esc(emptyTerm)+'”. Try another name.':'No apps are available in this category yet.'}</span><button type="button" id="clearSearchBtn">Clear search</button>`;
       $("clearSearchBtn")?.addEventListener("click",()=>{if($("searchInput"))$("searchInput").value="";selectedCategory="All";document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x.dataset.category==="All"));renderApps(true);hideSuggestions()});
     }
   }
@@ -193,7 +258,7 @@ function showSuggestions(){
   const box=$("searchSuggestions"),input=$("searchInput");
   if(!box||!input)return;
   const term=input.value.trim().toLowerCase();
-  const matches=sorted(allApps.filter(a=>!term||[a.name,a.developerName,a.category,a.description,a.keywords,a.packageName,a.version].filter(Boolean).join(" ").toLowerCase().includes(term))).slice(0,7);
+  const matches=(term?rankedSearch(allApps,term):sorted(allApps)).slice(0,7);
   const heading=term?"SEARCH RESULTS":"POPULAR & RECENT APPS";
   box.innerHTML=matches.length
     ? `<div class="search-suggestion-heading">${heading}</div>`+matches.map(a=>`<button class="search-suggestion" type="button" data-suggest="${esc(a.id)}"><img src="${esc(https(a.iconUrl))}" alt=""><span><b>${esc(a.name)}</b><small>${esc(a.category||"App")} · ${esc(a.developerName||"Developer")}</small></span><span class="suggestion-arrow">›</span></button>`).join("")+'<div class="search-suggestion-footer">Tap an app to view details · Press Enter to see all results</div>'
