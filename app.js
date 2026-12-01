@@ -2,10 +2,11 @@ import { db } from "./firebase.js";
 import { collection, getDocs, query, where, addDoc, doc, getDoc, updateDoc, increment, serverTimestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { openLogin, watchAuth, logoutUser } from "./auth.js";
 import { openDeveloperDashboard } from "./developer.js";
-import { ONLINE_WEB_APPS } from "./online-sites.js?v=2";
+import { ONLINE_WEB_APPS } from "./online-sites.js?v=3";
+import { normText, getSearchWords, matchesSearch, searchApps, SEO_COLLECTION_BY_SLUG, getCollectionApps } from "./seo-collections.js?v=3";
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
-let allApps = [...ONLINE_WEB_APPS], selectedCategory = "All", currentUser = null, visibleCount = PAGE_SIZE, searchPageLimit = 60;
+let allApps = [...ONLINE_WEB_APPS], selectedCategory = "All", activeCollection = null, currentUser = null, visibleCount = PAGE_SIZE, searchPageLimit = 60;
 if ($("year")) $("year").textContent = new Date().getFullYear();
 const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function https(v){try{const u=new URL(v);return u.protocol==="https:"?u.href:""}catch{return ""}}
@@ -34,6 +35,8 @@ const CATEGORY_BY_SLUG = {
   social: "Social",
   "music-audio": "Music & Audio",
   personalization: "Personalization",
+  finance: "Finance",
+  weather: "Weather",
   other: "Other"
 };
 function catSlug(cat){return String(cat||"other").toLowerCase().replace(/&/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")}
@@ -102,6 +105,14 @@ async function loadApps(){
   const params=new URLSearchParams(location.search);
   const initialQuery=params.get("q");
   if(initialQuery&&$("searchInput"))$("searchInput").value=initialQuery;
+  const colMatch=location.pathname.match(/^\/collections\/([^/?#]+)/i);
+  if(colMatch){
+    activeCollection=SEO_COLLECTION_BY_SLUG.get(decodeURIComponent(colMatch[1]).toLowerCase())||null;
+    if(activeCollection){
+      const h2=document.querySelector(".discover-heading h2");
+      if(h2)h2.textContent=activeCollection.name;
+    }
+  }
   const catMatch=location.pathname.match(/^\/category\/([^/?#]+)/i);
   if(catMatch){
     const mapped=CATEGORY_BY_SLUG[catMatch[1].toLowerCase()];
@@ -129,60 +140,16 @@ async function loadApps(){
     console.warn("Firebase apps unavailable, showing online directory:",e);
   }
 }
-function normText(v){return String(v||"").toLowerCase().replace(/[-_/.,:+&]+/g," ").replace(/\s+/g," ").trim()}
-function stemWord(w){
-  if(w.length>4&&w.endsWith("ies"))return w.slice(0,-3)+"y";
-  if(w.length>4&&/(ches|shes|xes|zes|ses)$/.test(w))return w.slice(0,-2);
-  if(w.length>3&&w.endsWith("s")&&!w.endsWith("ss"))return w.slice(0,-1);
-  return w;
-}
-function getSearchWords(raw){return normText(raw).split(" ").filter(Boolean)}
-function wordInText(text,w){
-  if(text.includes(w))return true;
-  const s=stemWord(w);
-  return s!==w&&text.includes(s);
-}
-function wholeWordInText(text,w){
-  const padded=" "+text+" ";
-  if(padded.includes(" "+w+" "))return true;
-  const s=stemWord(w);
-  return s!==w&&padded.includes(" "+s+" ");
-}
-function matchesSearch(a,words){
-  if(!words.length)return true;
-  const h=normText([a.name,a.developerName,a.category,a.description,a.keywords,a.packageName,a.version].filter(Boolean).join(" "));
-  return words.every(w=>wordInText(h,w));
-}
-function searchScore(a,term,words){
-  const name=normText(a.name),kw=normText(a.keywords),desc=normText(a.description),cat=normText(a.category),dev=normText(a.developerName);
-  const wantsEarning=words.some(w=>["earn","earning","affiliate","affiliates","money","income","payout","freelance","partner","job","jobs"].includes(w));
-  let s=0;
-  if(name===term)s+=1000;else if(name.startsWith(term))s+=600;else if(name.includes(term))s+=350;
-  if(words.length>1&&words.every(w=>wholeWordInText(name,w)))s+=420;
-  else if(words.length>1&&words.every(w=>wordInText(name,w)))s+=200;
-  if(kw.includes(term))s+=180;
-  if(words.every(w=>wholeWordInText(kw,w)))s+=180;
-  else if(words.every(w=>wordInText(kw,w)))s+=120;
-  if(words.every(w=>wholeWordInText(name+" "+kw,w)))s+=140;
-  if(desc.includes(term))s+=90;
-  if(cat===term)s+=120;
-  for(const w of words){
-    if(wholeWordInText(name,w))s+=110;else if(wordInText(name,w))s+=35;
-    if(wholeWordInText(kw,w))s+=35;else if(wordInText(kw,w))s+=15;
-    if(wholeWordInText(desc,w))s+=18;else if(wordInText(desc,w))s+=6;
-    if(wordInText(dev,w))s+=5;
-  }
-  if(a.isEarning&&!wantsEarning)s-=500;
-  if(/\baffiliate(s)?\b|\bpartner(s)?\b/.test(name)&&!wantsEarning)s-=300;
-  if(a.isFeatured)s+=40;
-  return s;
-}
 function rankedSearch(arr,rawTerm){
-  const term=normText(rawTerm),words=getSearchWords(term);
+  const words=getSearchWords(rawTerm);
   if(!words.length)return sorted(arr);
-  return [...arr].filter(a=>matchesSearch(a,words)).map((a,idx)=>({a,s:searchScore(a,term,words),idx})).sort((x,y)=>y.s-x.s||x.idx-y.idx).map(x=>x.a);
+  return searchApps(arr,rawTerm);
 }
-function filtered(){const words=getSearchWords($("searchInput")?.value||"");return allApps.filter(a=>(selectedCategory==="All"||a.category===selectedCategory)&&matchesSearch(a,words))}
+function filtered(){
+  const words=getSearchWords($("searchInput")?.value||"");
+  const source=activeCollection?getCollectionApps(activeCollection,allApps):allApps;
+  return source.filter(a=>(selectedCategory==="All"||a.category===selectedCategory)&&matchesSearch(a,words));
+}
 function sorted(arr){const mode=$("sortSelect")?.value||"latest";return [...arr].sort((a,b)=>mode==="popular"?(Number(b.downloads)||0)-(Number(a.downloads)||0):mode==="name"?String(a.name||"").localeCompare(String(b.name||"")):(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0))}
 function shareUrl(idOrApp){const a=typeof idOrApp==="object"?idOrApp:allApps.find(x=>x.id===idOrApp);if(a?.slug)return `${location.origin}/app/${encodeURIComponent(a.slug)}`;const u=new URL(location.href);u.pathname="/";u.search="";u.hash="";u.searchParams.set("app",a?.id||idOrApp);return u.href}
 async function copyAppLink(id,name="this app"){
@@ -237,7 +204,7 @@ function renderApps(resetPage=false){
   if(!normal)return;
   const term=($("searchInput")?.value||"").trim(),mode=$("sortSelect")?.value||"latest";
   const base=filtered();
-  const list=term&&mode==="latest"?rankedSearch(base,term):sorted(base),featured=list.filter(a=>a.isFeatured===true),others=list.filter(a=>a.isFeatured!==true);
+  const list=term&&mode==="latest"?rankedSearch(base,term):(activeCollection&&mode==="latest"?base:sorted(base)),featured=list.filter(a=>a.isFeatured===true),others=list.filter(a=>a.isFeatured!==true);
   if(fg&&fs){fs.hidden=!featured.length;fg.innerHTML=featured.map(a=>card(a,true)).join("");bindCards(fg)}
   const visible=others.slice(0,visibleCount);
   const remaining=others.length-visible.length;
@@ -367,7 +334,7 @@ $("searchInput")?.addEventListener("keydown",e=>{
   if(e.key==="Enter"){hideSuggestions();selectedCategory="All";document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x.dataset.category==="All"));renderApps(true);}
 });
 document.addEventListener("click",e=>{if(!e.target.closest(".search-box"))hideSuggestions()});$("sortSelect")?.addEventListener("change",()=>renderApps(true));
-document.querySelectorAll(".category").forEach(b=>b.addEventListener("click",()=>{selectedCategory=b.dataset.category;document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x===b));renderApps(true)}));
+document.querySelectorAll(".category").forEach(b=>b.addEventListener("click",()=>{activeCollection=null;const h2=document.querySelector(".discover-heading h2");if(h2)h2.textContent="Discover Apps";selectedCategory=b.dataset.category;document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x===b));renderApps(true)}));
 function openDeveloper(){if(!currentUser){openLogin();return}openDeveloperDashboard()}
 $("developerBtn")?.addEventListener("click",openDeveloper);$("navDeveloper")?.addEventListener("click",openDeveloper);
 $("loginBtn")?.addEventListener("click",()=>currentUser?logoutUser().catch(e=>alert(e.message)):openLogin());$("navAccount")?.addEventListener("click",()=>currentUser?logoutUser().catch(e=>alert(e.message)):openLogin());
