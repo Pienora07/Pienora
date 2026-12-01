@@ -108,10 +108,13 @@ function escapeHtml(value = "") {
 
 function getOrigin(req) {
   const configured = String(process.env.APP_URL || "").trim().replace(/\/+$/, "");
-  if (configured) return configured;
   const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "https").split(",")[0].trim();
-  const host = req.get("host") || `localhost:${PORT}`;
-  return `${proto}://${host}`;
+  const host = String(req.headers["x-forwarded-host"] || req.get("host") || "").split(",")[0].trim();
+  if (host && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(host)) {
+    return `${proto}://${host}`;
+  }
+  if (configured) return configured;
+  return `${proto}://${host || `localhost:${PORT}`}`;
 }
 
 function formatClicks(n) {
