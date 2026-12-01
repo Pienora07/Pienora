@@ -1,10 +1,10 @@
-import { db, auth, OperationType, handleFirestoreError } from "./firebase.js";
+import { db, auth, OperationType, handleFirestoreError } from "./firebase.js?v=4";
 import { collection, getDocs, query, where, addDoc, doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
-import { openLogin, watchAuth, logoutUser } from "./auth.js";
-import { openDeveloperDashboard } from "./developer.js";
-import { ONLINE_WEB_APPS } from "./online-sites.js?v=3";
-import { LEGACY_PUBLISHED_APPS } from "./legacy-apps.js?v=3";
-import { normText, getSearchWords, matchesSearch, searchApps, SEO_COLLECTION_BY_SLUG, getCollectionApps } from "./seo-collections.js?v=3";
+import { openLogin, watchAuth, logoutUser } from "./auth.js?v=4";
+import { openDeveloperDashboard } from "./developer.js?v=4";
+import { ONLINE_WEB_APPS } from "./online-sites.js?v=4";
+import { LEGACY_PUBLISHED_APPS } from "./legacy-apps.js?v=4";
+import { normText, getSearchWords, matchesSearch, searchApps, SEO_COLLECTION_BY_SLUG, getCollectionApps } from "./seo-collections.js?v=4";
 const $ = id => document.getElementById(id);
 const PAGE_SIZE = 48;
 let allApps = [...LEGACY_PUBLISHED_APPS, ...ONLINE_WEB_APPS], selectedCategory = "All", activeCollection = null, currentUser = null, visibleCount = PAGE_SIZE, searchPageLimit = 60;

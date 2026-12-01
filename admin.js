@@ -1,5 +1,5 @@
 
-import { auth, db, OperationType, handleFirestoreError } from "./firebase.js";
+import { auth, db, OperationType, handleFirestoreError } from "./firebase.js?v=4";
 
 import {
   onAuthStateChanged

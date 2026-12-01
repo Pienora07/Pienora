@@ -14,7 +14,7 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
-import { auth, db, OperationType, handleFirestoreError } from "./firebase.js";
+import { auth, db, OperationType, handleFirestoreError } from "./firebase.js?v=4";
 
 function createAuthUI() {
   if (document.getElementById("authModal")) return;
