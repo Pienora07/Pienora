@@ -150,13 +150,13 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isVerifiedUser() &&
+      allow create: if isSignedIn() &&
         isValidId(userId) &&
         isOwner(userId) &&
         isValidUserProfile(incoming()) &&
         incoming().createdAt == request.time &&
         (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
-      allow update: if isVerifiedUser() &&
+      allow update: if isSignedIn() &&
         isValidId(userId) &&
         isOwner(userId) &&
         isValidUserProfile(incoming()) &&
@@ -175,7 +175,7 @@ service cloud.firestore {
       allow list: if existing().status == 'published' ||
         (isSignedIn() && existing().developerId == request.auth.uid) ||
         isAdmin();
-      allow create: if isVerifiedUser() &&
+      allow create: if isSignedIn() &&
         isValidId(appId) &&
         isValidApp(incoming()) &&
         incoming().developerId == request.auth.uid &&
@@ -198,7 +198,7 @@ service cloud.firestore {
             ])
           ) ||
           (
-            isVerifiedUser() &&
+            isSignedIn() &&
             existing().status == 'published' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['downloads']) &&
             incoming().downloads == existing().downloads + 1
@@ -210,7 +210,7 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId);
       allow list: if existing().appId is string;
-      allow create: if isVerifiedUser() &&
+      allow create: if isSignedIn() &&
         isValidId(reviewId) &&
         isValidReview(incoming()) &&
         incoming().userId == request.auth.uid &&
@@ -220,7 +220,7 @@ service cloud.firestore {
           isStaticAppId(incoming().appId) ||
           exists(/databases/$(database)/documents/apps/$(incoming().appId))
         );
-      allow update: if isVerifiedUser() &&
+      allow update: if isSignedIn() &&
         isValidId(reviewId) &&
         isValidReview(incoming()) &&
         existing().userId == request.auth.uid &&
@@ -230,7 +230,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'comment', 'updatedAt']);
       allow delete: if isValidId(reviewId) && (
-        (isVerifiedUser() && existing().userId == request.auth.uid) ||
+        (isSignedIn() && existing().userId == request.auth.uid) ||
         isAdmin()
       );
     }
@@ -238,14 +238,14 @@ service cloud.firestore {
     match /appStats/{appId} {
       allow get: if isValidId(appId) && isStaticAppId(appId);
       allow list: if existing().appId is string;
-      allow create: if isVerifiedUser() &&
+      allow create: if isSignedIn() &&
         isValidId(appId) &&
         isStaticAppId(appId) &&
         isValidAppStat(incoming()) &&
         incoming().appId == appId &&
         incoming().clicks == 1 &&
         incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser() &&
+      allow update: if isSignedIn() &&
         isValidId(appId) &&
         isStaticAppId(appId) &&
         isValidAppStat(incoming()) &&

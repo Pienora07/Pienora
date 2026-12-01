@@ -1,69 +1,20 @@
 import {
-  GoogleAuthProvider,
-  signInWithPopup,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   signOut,
-  onAuthStateChanged
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  sendEmailVerification,
+  updateProfile
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
 import {
   doc,
-  getDocFromServer,
   setDoc,
-  updateDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 
 import { auth, db, OperationType, handleFirestoreError } from "./firebase.js";
-
-const pendingProfileSyncs = new Map();
-
-function syncUserProfile(user) {
-  if (!db || !user?.uid || !user.emailVerified) return Promise.resolve();
-  if (pendingProfileSyncs.has(user.uid)) {
-    return pendingProfileSyncs.get(user.uid);
-  }
-
-  const task = (async () => {
-    const path = `users/${user.uid}`;
-    const ref = doc(db, "users", user.uid);
-    const rawName = (user.displayName || user.email?.split("@")[0] || "Pienora User").trim().slice(0, 100);
-    const fullName = rawName.length >= 2 ? rawName : "Pienora User";
-    const email = (user.email || "").trim().slice(0, 254);
-    const photoURL = user.photoURL && user.photoURL.startsWith("https://")
-      ? user.photoURL.slice(0, 500)
-      : "";
-
-    try {
-      const snap = await getDocFromServer(ref);
-      if (!snap.exists()) {
-        await setDoc(ref, {
-          fullName,
-          email,
-          photoURL,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp()
-        });
-      } else {
-        await updateDoc(ref, {
-          fullName,
-          email,
-          photoURL,
-          updatedAt: serverTimestamp()
-        });
-      }
-    } catch (error) {
-      if (error?.code === "permission-denied" || String(error?.message || "").includes("Missing or insufficient permissions")) {
-        handleFirestoreError(error, OperationType.WRITE, path);
-      }
-      console.warn("Could not sync user profile:", error);
-    } finally {
-      pendingProfileSyncs.delete(user.uid);
-    }
-  })();
-
-  pendingProfileSyncs.set(user.uid, task);
-  return task;
-}
 
 function createAuthUI() {
   if (document.getElementById("authModal")) return;
@@ -74,17 +25,47 @@ function createAuthUI() {
   modal.innerHTML = `
     <div class="auth-overlay">
       <div class="auth-card">
-        <button id="closeAuth" class="auth-close" type="button" aria-label="Close">×</button>
+        <button id="closeAuth" class="auth-close" type="button">×</button>
 
         <div class="auth-logo"><img src="https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png" alt="Pienora logo"></div>
-        <h2>Welcome to Pienora</h2>
-        <p>Sign in with your Google account to submit apps, write reviews, and manage your developer dashboard.</p>
+        <h2 id="authTitle">Welcome to Pienora</h2>
+        <p id="authSubtitle">Sign in to continue</p>
 
-        <button id="googleSignInBtn" type="button" class="auth-google-btn">
-          <span>Continue with Google</span>
+        <form id="authForm">
+          <div id="nameField" hidden>
+            <label>Full Name</label>
+            <input id="fullName" type="text"
+              placeholder="Enter your full name">
+          </div>
+
+          <div id="mobileField" hidden>
+            <label>Mobile Number</label>
+            <input id="mobile" type="tel"
+              placeholder="03XXXXXXXXX">
+          </div>
+
+          <label>Email Address</label>
+          <input id="email" type="email"
+            placeholder="Enter your email" required>
+
+          <label>Password</label>
+          <input id="password" type="password"
+            placeholder="Enter password" required minlength="6">
+
+          <button id="authSubmit" type="submit">Sign In</button>
+          <p id="authError" role="alert"></p>
+        </form>
+
+        <button id="forgotPassword" class="auth-link" type="button">
+          Forgot password?
         </button>
 
-        <p id="authError" role="alert"></p>
+        <p class="auth-switch">
+          <span id="switchText">Don't have an account?</span>
+          <button id="switchAuth" class="auth-link" type="button">
+            Create account
+          </button>
+        </p>
       </div>
     </div>
   `;
@@ -94,6 +75,7 @@ function createAuthUI() {
   if (!document.getElementById("pienoraAuthStyles")) {
     const style = document.createElement("style");
     style.id = "pienoraAuthStyles";
+
     style.textContent = `
       .auth-overlay {
         position:fixed; inset:0; z-index:9999;
@@ -118,60 +100,176 @@ function createAuthUI() {
         overflow:hidden;
         margin-bottom:18px;
       }
-      .auth-logo img {width:100%;height:100%;object-fit:cover;display:block;}
-      .auth-card h2 {font-size:23px;color:#17243a}
-      .auth-card>p {color:#78869b;font-size:13px;margin:9px 0 22px;line-height:1.55}
-      .auth-google-btn {
-        width:100%; padding:14px; background:#1769e0;
-        color:white; border:0; border-radius:10px;
-        font-weight:800; font-size:15px; cursor:pointer;
+      .auth-logo img {width:100%;height:100%;object-fit:cover;display:block;
       }
-      .auth-google-btn:disabled {
-        opacity:0.65; cursor:not-allowed;
+      .auth-card h2 {font-size:23px;color:#17243a}
+      .auth-card>p {color:#78869b;font-size:13px;margin:9px 0 22px}
+      .auth-card label {
+        display:block; font-size:12px;
+        font-weight:700; margin:14px 0 7px;
+        color:#34445d;
+      }
+      .auth-card input {
+        width:100%; padding:13px;
+        border:1px solid #dfe6f0;
+        border-radius:10px; outline:none;
+        background:white; color:#17243a;
+      }
+      .auth-card input:focus {border-color:#1769e0}
+      #authSubmit {
+        width:100%; margin-top:20px;
+        padding:14px; background:#1769e0;
+        color:white; border:0; border-radius:10px;
+        font-weight:800; cursor:pointer;
+      }
+      .auth-link {
+        border:0; background:none; color:#1769e0;
+        font-weight:700; cursor:pointer; padding:8px 0;
+      }
+      .auth-switch {
+        font-size:12px; color:#78869b;
+        text-align:center; margin-top:17px;
       }
       #authError {
         color:#d33; font-size:12px;
         margin-top:12px; line-height:1.5;
       }
     `;
+
     document.head.appendChild(style);
   }
 
+  let mode = "login";
   const $ = id => document.getElementById(id);
+
+  function setMode(nextMode) {
+    mode = nextMode;
+
+    $("authTitle").textContent =
+      mode === "login" ? "Welcome to Pienora" : "Create your account";
+
+    $("authSubtitle").textContent =
+      mode === "login" ? "Sign in to continue" : "Join Pienora";
+
+    $("nameField").hidden = mode !== "register";
+    $("mobileField").hidden = mode !== "register";
+
+    $("fullName").required = mode === "register";
+    $("mobile").required = mode === "register";
+
+    $("authSubmit").textContent =
+      mode === "login" ? "Sign In" : "Create Account";
+
+    $("switchText").textContent =
+      mode === "login" ? "Don't have an account?" : "Already registered?";
+
+    $("switchAuth").textContent =
+      mode === "login" ? "Create account" : "Sign in";
+
+    $("forgotPassword").hidden = mode !== "login";
+    $("authError").textContent = "";
+  }
 
   $("closeAuth").onclick = () => modal.remove();
 
-  modal.querySelector(".auth-overlay").addEventListener("click", event => {
-    if (event.target === event.currentTarget) modal.remove();
-  });
+  $("switchAuth").onclick = () => {
+    setMode(mode === "login" ? "register" : "login");
+  };
 
-  $("googleSignInBtn").onclick = async () => {
-    const btn = $("googleSignInBtn");
-    const err = $("authError");
-    err.textContent = "";
+  $("forgotPassword").onclick = async () => {
+    const email = $("email").value.trim();
 
-    if (!auth || !db) {
-      err.textContent = "Firebase authentication is not configured.";
+    if (!email) {
+      $("authError").textContent = "Enter your email first.";
       return;
     }
 
-    btn.disabled = true;
-    btn.textContent = "Signing in...";
+    if (!auth) {
+      $("authError").textContent = "Sign-in requires Firebase configuration.";
+      return;
+    }
 
     try {
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      await syncUserProfile(result.user);
-      modal.remove();
+      await sendPasswordResetEmail(auth, email);
+      $("authError").textContent = "Password reset email sent.";
     } catch (error) {
-      err.textContent = error?.message || "Could not complete Google sign-in.";
-    } finally {
-      if (btn.isConnected) {
-        btn.disabled = false;
-        btn.textContent = "Continue with Google";
-      }
+      $("authError").textContent = error.message;
     }
   };
+
+  $("authForm").onsubmit = async event => {
+    event.preventDefault();
+
+    const email = $("email").value.trim();
+    const password = $("password").value;
+
+    $("authError").textContent = "";
+    if (!auth || !db) {
+      $("authError").textContent = "Sign-in requires Firebase configuration.";
+      return;
+    }
+    $("authSubmit").disabled = true;
+
+    try {
+      if (mode === "register") {
+        const fullName = $("fullName").value.trim();
+        const mobile = $("mobile").value.trim();
+
+        if (fullName.length < 2) {
+          throw new Error("Enter your full name.");
+        }
+
+        if (!/^\+?[0-9]{10,15}$/.test(mobile.replace(/[\s-]/g, ""))) {
+          throw new Error("Enter a valid mobile number.");
+        }
+
+        const result = await createUserWithEmailAndPassword(
+          auth, email, password
+        );
+
+        await updateProfile(result.user, {
+          displayName: fullName
+        });
+
+        const profilePath = `users/${result.user.uid}`;
+        try {
+          await setDoc(doc(db, "users", result.user.uid), {
+            fullName: fullName.slice(0, 100),
+            mobile: mobile.slice(0, 20),
+            email: email.slice(0, 254),
+            createdAt: serverTimestamp()
+          });
+        } catch (profileErr) {
+          if (profileErr?.code === "permission-denied" || String(profileErr?.message || "").includes("Missing or insufficient permissions")) {
+            handleFirestoreError(profileErr, OperationType.WRITE, profilePath);
+          }
+          throw profileErr;
+        }
+
+        sendEmailVerification(result.user).catch(() => {});
+
+      } else {
+        await signInWithEmailAndPassword(auth, email, password);
+      }
+
+      modal.remove();
+
+    } catch (error) {
+      $("authError").textContent =
+        error.code === "auth/email-already-in-use"
+          ? "This email is already registered."
+          : error.code === "auth/invalid-credential"
+          ? "Incorrect email or password."
+          : error.code === "auth/operation-not-allowed"
+          ? "Email/Password sign-in is not enabled yet in Firebase Console → Authentication → Sign-in method."
+          : error.message;
+
+    } finally {
+      if ($("authSubmit")) $("authSubmit").disabled = false;
+    }
+  };
+
+  setMode("login");
 }
 
 export function openLogin() {
@@ -188,10 +286,5 @@ export function watchAuth(callback) {
     callback(null);
     return () => {};
   }
-  return onAuthStateChanged(auth, async user => {
-    if (user) {
-      syncUserProfile(user).catch(err => console.warn(err));
-    }
-    callback(user);
-  });
+  return onAuthStateChanged(auth, callback);
 }

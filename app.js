@@ -304,7 +304,7 @@ async function recordRealClick(a){
   a.downloads=current;
   const stored=allApps.find(x=>x.id===a.id);if(stored)stored.downloads=current;
   const counter=$("detailsDownloadCount");if(counter)counter.textContent=current.toLocaleString();
-  if(!db||!auth?.currentUser?.emailVerified)return;
+  if(!db||!auth?.currentUser)return;
   try{
     if(!a.isCuratedWebApp && !a.isLegacyApp){
       await updateDoc(doc(db,"apps",a.id),{downloads:increment(1)});
