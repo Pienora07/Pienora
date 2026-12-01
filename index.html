@@ -4,46 +4,68 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#1769E0">
-  <title>Pienora — Discover Apps, Games &amp; Digital Tools</title>
-  <meta name="description" content="Discover and explore Android apps, games, education resources and useful digital tools on Pienora. Find new apps, read reviews and download from developers.">
-  <meta name="robots" content="index, follow, max-image-preview:large">
+  <title>Pienora — Free Web Apps, Games &amp; Earning Store</title>
+  <meta name="description" content="Explore 4,500+ free web apps, browser games, AI tools, and online earning platforms on Pienora. Open apps instantly in your browser with no downloads.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="googlebot" content="index, follow">
   <meta name="application-name" content="Pienora">
   <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
   <meta property="og:site_name" content="Pienora">
-  <meta property="og:title" content="Pienora — Discover Apps, Games &amp; Digital Tools">
-  <meta property="og:description" content="Explore apps, discover games and find useful digital tools on Pienora.">
+  <meta property="og:url" content="{SITE_URL}/">
+  <meta property="og:title" content="Pienora — Free Web Apps, Games &amp; Earning Store">
+  <meta property="og:description" content="Explore 4,500+ free web apps, browser games, AI tools, and online earning platforms on Pienora. Open apps instantly in your browser with no downloads.">
   <meta property="og:image" content="https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png">
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Pienora — Discover Apps, Games &amp; Digital Tools">
-  <meta name="twitter:description" content="Explore apps, games and useful digital tools on Pienora.">
+  <meta property="og:image:alt" content="Pienora Web App, Games and Digital Tools Store">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Pienora — Free Web Apps, Games &amp; Earning Store">
+  <meta name="twitter:description" content="Explore 4,500+ free web apps, browser games, AI tools, and online earning platforms on Pienora.">
   <meta name="twitter:image" content="https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png">
+  <meta name="twitter:image:alt" content="Pienora Web App, Games and Digital Tools Store">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="512x512" href="https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png">
   <link rel="shortcut icon" type="image/png" href="https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png">
-  <link rel="icon" type="image/svg+xml" href="pienora-icon.svg">
+  <link rel="icon" type="image/svg+xml" href="/pienora-icon.svg">
   <link rel="apple-touch-icon" sizes="512x512" href="https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/style.css">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "WebSite",
-    "name": "Pienora",
-    "description": "Discover apps, games and useful digital tools.",
-    "potentialAction": {
-      "@type": "SearchAction",
-      "target": {
-        "@type": "EntryPoint",
-        "urlTemplate": "{SITE_URL}/?q={search_term_string}"
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "{SITE_URL}/#organization",
+        "name": "Pienora",
+        "url": "{SITE_URL}/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png"
+        }
       },
-      "query-input": "required name=search_term_string"
-    }
+      {
+        "@type": "WebSite",
+        "@id": "{SITE_URL}/#website",
+        "name": "Pienora",
+        "url": "{SITE_URL}/",
+        "publisher": { "@id": "{SITE_URL}/#organization" },
+        "description": "Explore 4,500+ free web apps, browser games, AI tools, and online earning platforms.",
+        "potentialAction": {
+          "@type": "SearchAction",
+          "target": {
+            "@type": "EntryPoint",
+            "urlTemplate": "{SITE_URL}/?q={search_term_string}"
+          },
+          "query-input": "required name=search_term_string"
+        }
+      }
+    ]
   }
   </script>
 </head>
 <body>
 
 <header class="topbar">
-  <a class="brand" href="#" aria-label="Pienora home">
+  <a class="brand" href="/" aria-label="Pienora home">
     <span class="brand-icon"><img src="https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png" alt="Pienora logo"></span>
     <span>Pienora</span>
   </a>
@@ -139,23 +161,37 @@
 </main>
 
 <footer>
-  <a class="brand footer-brand" href="#" aria-label="Pienora home">
+  <a class="brand footer-brand" href="/" aria-label="Pienora home">
     <span class="brand-icon"><img src="https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png" alt="Pienora logo"></span>
     Pienora
   </a>
-  <p>Discover. Download. Develop.</p>
+  <p>Discover. Play. Earn. Develop.</p>
+  <nav class="seo-directory-nav" aria-label="Categories and App Directory">
+    <a href="/category/games">Games</a>
+    <a href="/category/tools">Tools</a>
+    <a href="/category/productivity">Productivity</a>
+    <a href="/category/education">Education</a>
+    <a href="/category/entertainment">Entertainment</a>
+    <a href="/category/photography">Photography</a>
+    <a href="/category/social">Social</a>
+    <a href="/category/music-audio">Music &amp; Audio</a>
+    <a href="/category/personalization">Personalization</a>
+    <a href="/category/other">Other</a>
+    <a href="/directory/page-1">All Apps Directory</a>
+    <a href="/sitemap.xml">Sitemap</a>
+  </nav>
   <p>© <span id="year"></span> Pienora</p>
 </footer>
 
 <nav class="bottom-nav">
-  <a href="#" id="navHome" class="nav-item selected">⌂<span>Home</span></a>
-  <a href="#categoryList" class="nav-item">▦<span>Categories</span></a>
+  <a href="/" id="navHome" class="nav-item selected">⌂<span>Home</span></a>
+  <a href="/#categoryList" class="nav-item">▦<span>Categories</span></a>
   <button id="navSearch" class="nav-item" type="button">⌕<span>Search</span></button>
   <button id="navDeveloper" class="nav-item">＋<span>Develop</span></button>
   <button id="navAccount" class="nav-item">◉<span>Account</span></button>
 </nav>
 
-<script type="module" src="app.js"></script>
-<script type="module" src="admin.js"></script>
+<script type="module" src="/app.js"></script>
+<script type="module" src="/admin.js"></script>
 </body>
 </html>

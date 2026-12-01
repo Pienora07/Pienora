@@ -1,0 +1,22 @@
+{
+  "name": "Pienora",
+  "short_name": "Pienora",
+  "description": "Explore 4,500+ free web apps, browser games, AI tools, and online earning platforms on Pienora.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f9fc",
+  "theme_color": "#1769E0",
+  "icons": [
+    {
+      "src": "https://i.postimg.cc/cLkzvmp2/file-000000000378820786c8c650aaec7bc8.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pienora-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

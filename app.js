@@ -2,16 +2,133 @@ import { db } from "./firebase.js";
 import { collection, getDocs, query, where, addDoc, doc, getDoc, updateDoc, increment, serverTimestamp, orderBy, limit } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
 import { openLogin, watchAuth, logoutUser } from "./auth.js";
 import { openDeveloperDashboard } from "./developer.js";
+import { ONLINE_WEB_APPS } from "./online-sites.js";
 const $ = id => document.getElementById(id);
-let allApps = [], selectedCategory = "All", currentUser = null;
+const PAGE_SIZE = 48;
+let allApps = [...ONLINE_WEB_APPS], selectedCategory = "All", currentUser = null, visibleCount = PAGE_SIZE;
 if ($("year")) $("year").textContent = new Date().getFullYear();
 const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function https(v){try{const u=new URL(v);return u.protocol==="https:"?u.href:""}catch{return ""}}
 function mediafire(v){const u=https(v);if(!u)return "";const h=new URL(u).hostname.toLowerCase();return h==="mediafire.com"||h.endsWith(".mediafire.com")?u:""}
-async function loadApps(){const grid=$("appsGrid");if(!grid)return;grid.innerHTML='<div class="loading"><p>Loading Pienora apps...</p></div>';try{const snap=await getDocs(query(collection(db,"apps"),where("status","==","published")));allApps=snap.docs.map(d=>({id:d.id,...d.data()}));renderApps();if(!$("searchPage")?.hidden)renderSearchPage();const sharedId=new URLSearchParams(location.search).get("app");if(sharedId&&allApps.some(a=>a.id===sharedId))showDetails(sharedId)}catch(e){console.error(e);grid.innerHTML=`<p>Could not load apps: ${esc(e.message)}</p>`}}
-function filtered(){const term=($("searchInput")?.value||"").toLowerCase().trim();return allApps.filter(a=>(selectedCategory==="All"||a.category===selectedCategory)&&[a.name,a.developerName,a.category,a.description,a.packageName,a.version].join(" ").toLowerCase().includes(term))}
+const DEFAULT_TITLE = document.title;
+const DEFAULT_DESC = document.querySelector('meta[name="description"]')?.getAttribute("content") || "";
+const SCHEMA_CATEGORIES = {
+  Games: "GameApplication",
+  Tools: "UtilitiesApplication",
+  Education: "EducationalApplication",
+  Entertainment: "EntertainmentApplication",
+  Photography: "PhotographyApplication",
+  Productivity: "ProductivityApplication",
+  Social: "SocialNetworkingApplication",
+  "Music & Audio": "MusicApplication",
+  Personalization: "LifestyleApplication",
+  Other: "WebApplication"
+};
+const CATEGORY_BY_SLUG = {
+  games: "Games",
+  tools: "Tools",
+  productivity: "Productivity",
+  education: "Education",
+  entertainment: "Entertainment",
+  photography: "Photography",
+  social: "Social",
+  "music-audio": "Music & Audio",
+  personalization: "Personalization",
+  other: "Other"
+};
+function catSlug(cat){return String(cat||"other").toLowerCase().replace(/&/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")}
+function appSlug(name){return String(name||"").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")}
+function appPath(a){return a?.slug?`/app/${encodeURIComponent(a.slug)}`:`/?app=${encodeURIComponent(a?.id||"")}`}
+function getInitialRouteParam(){
+  const m=location.pathname.match(/^\/app\/([^/?#]+)/i);
+  if(m)return decodeURIComponent(m[1]);
+  return new URLSearchParams(location.search).get("app");
+}
+function findAppByParam(param){
+  const q=String(param||"").trim();
+  if(!q)return null;
+  const lower=q.toLowerCase();
+  return allApps.find(a=>a.id===q||a.slug===lower||appSlug(a.name)===lower)||null;
+}
+function syncAppSeo(a){
+  const setMeta=(sel,val)=>{const el=document.querySelector(sel);if(el&&val)el.setAttribute("content",val)};
+  let ld=$("pienoraAppJsonLd");
+  if(!a){
+    document.title=DEFAULT_TITLE;
+    setMeta('meta[name="description"]',DEFAULT_DESC);
+    setMeta('meta[property="og:title"]',DEFAULT_TITLE);
+    setMeta('meta[property="og:description"]',DEFAULT_DESC);
+    ld?.remove();
+    return;
+  }
+  const isGame=a.category==="Games";
+  const title=isGame
+    ? `Play ${a.name} Online Free — Web Game | Pienora`
+    : `${a.name} — Free Online Web App | Pienora`;
+  const desc=isGame
+    ? `${a.description||"Play this web game on Pienora."} Play ${a.name} free online in your browser on Pienora (${a.developerName||"Developer"}) — no download required.`
+    : `${a.description||"Explore this app on Pienora."} Use ${a.name} online free on Pienora (${a.category||"Web App"}, ${a.developerName||"Developer"}).`;
+  document.title=title;
+  setMeta('meta[name="description"]',desc);
+  setMeta('meta[property="og:title"]',title);
+  setMeta('meta[property="og:description"]',desc);
+  if(!ld){
+    ld=document.createElement("script");
+    ld.id="pienoraAppJsonLd";
+    ld.type="application/ld+json";
+    document.head.appendChild(ld);
+  }
+  ld.textContent=JSON.stringify({
+    "@context":"https://schema.org",
+    "@type":isGame?["VideoGame","SoftwareApplication"]:"SoftwareApplication",
+    name:a.name,
+    description:a.description||"",
+    applicationCategory:SCHEMA_CATEGORIES[a.category]||"WebApplication",
+    operatingSystem:"Web, Android, iOS, Windows, macOS",
+    ...(isGame?{gamePlatform:"Web Browser"}:{}),
+    ...(a.keywords?{keywords:a.keywords}:{}),
+    url:shareUrl(a.id),
+    sameAs:a.onlineUrl||undefined,
+    author:{"@type":"Organization",name:a.developerName||"Developer"},
+    offers:{"@type":"Offer",price:"0",priceCurrency:"USD"}
+  });
+}
+async function loadApps(){
+  const grid=$("appsGrid");
+  if(!grid)return;
+  const params=new URLSearchParams(location.search);
+  const initialQuery=params.get("q");
+  if(initialQuery&&$("searchInput"))$("searchInput").value=initialQuery;
+  const catMatch=location.pathname.match(/^\/category\/([^/?#]+)/i);
+  if(catMatch){
+    const mapped=CATEGORY_BY_SLUG[catMatch[1].toLowerCase()];
+    if(mapped){
+      selectedCategory=mapped;
+      document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x.dataset.category===mapped));
+    }
+  }
+  allApps=[...ONLINE_WEB_APPS];
+  renderApps();
+  if(!$("searchPage")?.hidden)renderSearchPage();
+  const initialParam=getInitialRouteParam();
+  const initialMatch=findAppByParam(initialParam);
+  if(initialMatch)showDetails(initialMatch.id);
+  try{
+    const snap=await getDocs(query(collection(db,"apps"),where("status","==","published")));
+    const firebaseApps=snap.docs.map(d=>({id:d.id,...d.data()}));
+    allApps=[...firebaseApps,...ONLINE_WEB_APPS];
+    renderApps();
+    if(!$("searchPage")?.hidden)renderSearchPage();
+    const sharedParam=getInitialRouteParam();
+    const fbMatch=sharedParam?firebaseApps.find(a=>a.id===sharedParam||appSlug(a.name)===sharedParam.toLowerCase()):null;
+    if(fbMatch)showDetails(fbMatch.id);
+  }catch(e){
+    console.warn("Firebase apps unavailable, showing online directory:",e);
+  }
+}
+function filtered(){const term=($("searchInput")?.value||"").toLowerCase().trim();return allApps.filter(a=>(selectedCategory==="All"||a.category===selectedCategory)&&[a.name,a.developerName,a.category,a.description,a.keywords,a.packageName,a.version].join(" ").toLowerCase().includes(term))}
 function sorted(arr){const mode=$("sortSelect")?.value||"latest";return [...arr].sort((a,b)=>mode==="popular"?(Number(b.downloads)||0)-(Number(a.downloads)||0):mode==="name"?String(a.name||"").localeCompare(String(b.name||"")):(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0))}
-function shareUrl(id){const u=new URL(location.href);u.search="";u.hash="";u.searchParams.set("app",id);return u.href}
+function shareUrl(idOrApp){const a=typeof idOrApp==="object"?idOrApp:allApps.find(x=>x.id===idOrApp);if(a?.slug)return `${location.origin}/app/${encodeURIComponent(a.slug)}`;const u=new URL(location.href);u.pathname="/";u.search="";u.hash="";u.searchParams.set("app",a?.id||idOrApp);return u.href}
 async function copyAppLink(id,name="this app"){
   const link=shareUrl(id);
   try{if(navigator.clipboard&&window.isSecureContext)await navigator.clipboard.writeText(link);else{const t=document.createElement("textarea");t.value=link;t.style.position="fixed";t.style.opacity="0";document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}
@@ -19,8 +136,8 @@ async function copyAppLink(id,name="this app"){
   }catch(e){window.prompt("Copy this app link:",link)}
 }
 function showShareToast(message){let t=$("shareToast");if(!t){t=document.createElement("div");t.id="shareToast";t.className="share-toast";document.body.appendChild(t)}t.textContent=message;t.classList.add("visible");clearTimeout(window.__pienoraShareTimer);window.__pienoraShareTimer=setTimeout(()=>t.classList.remove("visible"),2200)}
-function card(a,featured=false){return `<article class="app-card ${featured?'featured-app-card':''}"><div class="app-card-top"><img class="app-icon" src="${esc(https(a.iconUrl))}" alt="" onerror="this.style.visibility='hidden'"><div class="app-info"><h3>${esc(a.name||"Unnamed app")}</h3><p>${esc(a.developerName||"Developer")}</p></div></div><p class="app-description">${esc(a.description||"Explore this app on Pienora.")}</p><div class="app-card-bottom"><span class="app-category">${esc(a.category||"Other")}</span><div class="app-card-actions"><button class="share-app" type="button" data-share-app="${esc(a.id)}" aria-label="Copy ${esc(a.name||"app")} share link">↗ Share</button><button class="view-app" data-app="${esc(a.id)}">View app</button></div></div></article>`}
-function bindCards(el){el?.querySelectorAll(".app-card").forEach(c=>c.addEventListener("click",e=>{if(e.target.closest("[data-share-app]"))return;const b=c.querySelector("[data-app]");if(b)showDetails(b.dataset.app)}));el?.querySelectorAll("[data-share-app]").forEach(b=>b.addEventListener("click",()=>{const a=allApps.find(x=>x.id===b.dataset.shareApp);copyAppLink(b.dataset.shareApp,a?.name||"App")}))}
+function card(a,featured=false){return `<article class="app-card ${featured?'featured-app-card':''}"><div class="app-card-top"><img class="app-icon" src="${esc(https(a.iconUrl))}" alt="${esc(a.name||"App")} icon" loading="lazy" onerror="this.style.visibility='hidden'"><div class="app-info"><h3>${esc(a.name||"Unnamed app")}</h3><p>${esc(a.developerName||"Developer")}</p></div></div><p class="app-description">${esc(a.description||"Explore this app on Pienora.")}</p><div class="app-card-bottom"><span class="app-category">${esc(a.category||"Other")}</span><div class="app-card-actions"><button class="share-app" type="button" data-share-app="${esc(a.id)}" aria-label="Copy ${esc(a.name||"app")} share link">↗ Share</button><a class="view-app" href="${esc(appPath(a))}" data-app="${esc(a.id)}">View app</a></div></div></article>`}
+function bindCards(el){el?.querySelectorAll(".app-card").forEach(c=>c.addEventListener("click",e=>{if(e.target.closest("[data-share-app]"))return;if(e.metaKey||e.ctrlKey||e.shiftKey||e.button===1)return;e.preventDefault();const b=c.querySelector("[data-app]");if(b)showDetails(b.dataset.app)}));el?.querySelectorAll("[data-share-app]").forEach(b=>b.addEventListener("click",()=>{const a=allApps.find(x=>x.id===b.dataset.shareApp);copyAppLink(b.dataset.shareApp,a?.name||"App")}))}
 function openSearchPage(){
   const page=$("searchPage");if(!page)return;
   document.querySelector("main .hero")?.setAttribute("hidden","");
@@ -47,24 +164,28 @@ function renderSearchPage(){
   const discover=$("searchDiscover"),wrap=$("searchResultsWrap"),results=$("searchResults"),popular=$("searchPopular");
   if(!term){discover.hidden=false;wrap.hidden=true;if(popular){popular.innerHTML=sorted(allApps).slice(0,5).map(a=>card(a)).join("");bindCards(popular)}return}
   discover.hidden=true;wrap.hidden=false;
-  const matches=sorted(allApps.filter(a=>[a.name,a.developerName,a.category,a.description,a.packageName,a.version].filter(Boolean).join(" ").toLowerCase().includes(term)));
-  results.innerHTML=matches.length?matches.map(a=>card(a)).join(""):'<div class="search-suggestion-empty"><strong>No apps found</strong><span>Try another app name, category or developer.</span></div>';bindCards(results);
+  const matches=sorted(allApps.filter(a=>[a.name,a.developerName,a.category,a.description,a.keywords,a.packageName,a.version].filter(Boolean).join(" ").toLowerCase().includes(term)));
+  results.innerHTML=matches.length?matches.slice(0,80).map(a=>card(a)).join(""):'<div class="search-suggestion-empty"><strong>No apps found</strong><span>Try another app name, category or developer.</span></div>';bindCards(results);
 }
 
-function renderApps(){
+function renderApps(resetPage=false){
+  if(resetPage)visibleCount=PAGE_SIZE;
   const normal=$("appsGrid"),fg=$("featuredGrid"),fs=$("featuredSection");
   if(!normal)return;
   const list=sorted(filtered()),featured=list.filter(a=>a.isFeatured===true),others=list.filter(a=>a.isFeatured!==true);
   if(fg&&fs){fs.hidden=!featured.length;fg.innerHTML=featured.map(a=>card(a,true)).join("");bindCards(fg)}
-  normal.innerHTML=others.map(a=>card(a)).join("");
+  const visible=others.slice(0,visibleCount);
+  const remaining=others.length-visible.length;
+  normal.innerHTML=visible.map(a=>card(a)).join("")+(remaining>0?`<div style="grid-column:1/-1;display:flex;justify-content:center;margin-top:8px"><button type="button" id="loadMoreAppsBtn" class="login-btn">Show more apps (${visible.length} of ${others.length})</button></div>`:"");
   bindCards(normal);
+  $("loadMoreAppsBtn")?.addEventListener("click",()=>{visibleCount+=PAGE_SIZE;renderApps(false)});
   const empty=$("emptyMessage");
   if(empty){
     empty.hidden=list.length>0;
     if(!list.length){
       const term=$("searchInput")?.value.trim();
       empty.innerHTML=`<div class="no-results-icon">⌕</div><strong>No apps found</strong><span>${term?'We couldn’t find an app matching “'+esc(term)+'”. Try another name.':'No apps are available in this category yet.'}</span><button type="button" id="clearSearchBtn">Clear search</button>`;
-      $("clearSearchBtn")?.addEventListener("click",()=>{if($("searchInput"))$("searchInput").value="";selectedCategory="All";document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x.dataset.category==="All"));renderApps();hideSuggestions()});
+      $("clearSearchBtn")?.addEventListener("click",()=>{if($("searchInput"))$("searchInput").value="";selectedCategory="All";document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x.dataset.category==="All"));renderApps(true);hideSuggestions()});
     }
   }
 }
@@ -72,7 +193,7 @@ function showSuggestions(){
   const box=$("searchSuggestions"),input=$("searchInput");
   if(!box||!input)return;
   const term=input.value.trim().toLowerCase();
-  const matches=sorted(allApps.filter(a=>!term||[a.name,a.developerName,a.category,a.description,a.packageName,a.version].filter(Boolean).join(" ").toLowerCase().includes(term))).slice(0,7);
+  const matches=sorted(allApps.filter(a=>!term||[a.name,a.developerName,a.category,a.description,a.keywords,a.packageName,a.version].filter(Boolean).join(" ").toLowerCase().includes(term))).slice(0,7);
   const heading=term?"SEARCH RESULTS":"POPULAR & RECENT APPS";
   box.innerHTML=matches.length
     ? `<div class="search-suggestion-heading">${heading}</div>`+matches.map(a=>`<button class="search-suggestion" type="button" data-suggest="${esc(a.id)}"><img src="${esc(https(a.iconUrl))}" alt=""><span><b>${esc(a.name)}</b><small>${esc(a.category||"App")} · ${esc(a.developerName||"Developer")}</small></span><span class="suggestion-arrow">›</span></button>`).join("")+'<div class="search-suggestion-footer">Tap an app to view details · Press Enter to see all results</div>'
@@ -111,7 +232,7 @@ function renderReviewSummary(reviews){
   if(list)list.innerHTML=reviews.length?reviews.map(r=>`<article class="review-item"><b>${esc(r.userName||"Pienora user")}</b> <span style="color:#e6a400">${"★".repeat(Math.max(1,Math.min(5,Number(r.rating)||1)))}</span><small style="color:#78869b"> · ${r.createdAt?.toDate?.().toLocaleDateString?.()||"Recently"}</small><p>${esc(r.comment||"")}</p></article>`).join(""):'<p style="color:#78869b">No reviews yet. Be the first to review.</p>';
   return avg;
 }
-async function showDetails(id){const a=allApps.find(x=>x.id===id);if(!a)return;document.getElementById("appDetailsModal")?.remove();if(new URLSearchParams(location.search).get("app")!==id){const u=new URL(location.href);u.searchParams.set("app",id);history.pushState({pienoraApp:id},"",u)}const icon=https(a.iconUrl),downloadUrl=mediafire(a.downloadUrl),onlineUrl=https(a.onlineUrl);let reviews=[];try{reviews=await fetchAppReviews(id)}catch(e){console.warn("Review query:",e)}const avg=reviews.length?reviews.reduce((n,r)=>n+(Number(r.rating)||0),0)/reviews.length:0;const shots=Array.isArray(a.screenshots)?a.screenshots.filter(https):[];const overlay=document.createElement("div");overlay.id="appDetailsModal";overlay.className="details-overlay";overlay.innerHTML=`<section class="details-panel" role="dialog" aria-modal="true"><button id="closeDetails" class="details-back">← Back to apps</button><div class="details-top"><img class="details-icon" src="${esc(icon)}" alt=""><div><h2>${esc(a.name)}</h2><p style="color:#78869b;margin-top:5px">${esc(a.developerName||"Developer")}</p><p style="color:#e6a400;margin-top:6px">★ <span id="detailsAverageRating">${avg?avg.toFixed(1):"New"}</span> <span id="detailsReviewCount" style="color:#78869b">(${reviews.length} reviews)</span></p></div></div><div class="details-stats" id="detailsStats"><div class="details-stat"><strong id="detailsDownloadCount">${Number(a.downloads||0).toLocaleString()}</strong><span>Download clicks</span></div><div class="details-stat"><strong id="detailsStatsRating">${avg?avg.toFixed(1)+" ★":"—"}</strong><span>Average rating</span></div><div class="details-stat"><strong id="detailsTotalReviews">${reviews.length}</strong><span>Reviews</span></div><button type="button" class="details-stat details-share" id="detailsShare"><strong>↗ Share</strong><span>Share app</span></button></div><p style="line-height:1.65;white-space:pre-wrap">${esc(a.description||"No description available.")}</p><p style="color:#78869b;font-size:13px;margin-top:12px">${esc(a.category||"Other")} · Version ${esc(a.version||"N/A")} · ${esc(a.packageName||"Package not specified")}</p>${shots.length?`<div class="details-shots">${shots.map(s=>`<img src="${esc(s)}" alt="App screenshot" loading="lazy">`).join("")}</div>`:""}${(downloadUrl||onlineUrl)?`<div class="details-access-actions">${downloadUrl?`<a class="details-download" id="downloadApp" href="${esc(downloadUrl)}" target="_blank" rel="noopener noreferrer">⬇ Download</a>`:''}${onlineUrl?`<button class="details-online" id="openOnlineApp" type="button">↗ Open Online</button>`:''}</div>`:'<p style="color:#78869b;margin-top:12px">Online or download link is not available yet.</p>'}<h3 style="margin:22px 0 10px">Ratings & reviews</h3><div id="reviewList">${reviews.length?reviews.map(r=>`<article class="review-item"><b>${esc(r.userName||"Pienora user")}</b> <span style="color:#e6a400">${"★".repeat(Math.max(1,Math.min(5,Number(r.rating)||1)))}</span><small style="color:#78869b"> · ${r.createdAt?.toDate?.().toLocaleDateString?.()||"Recently"}</small><p>${esc(r.comment||"")}</p></article>`).join(""):'<p style="color:#78869b">No reviews yet. Be the first to review.</p>'}</div><form id="reviewForm" class="review-form" style="margin-top:15px"><h4>Write a review</h4><select name="rating" required><option value="5">★★★★★ — Excellent</option><option value="4">★★★★ — Good</option><option value="3">★★★ — Average</option><option value="2">★★ — Poor</option><option value="1">★ — Very poor</option></select><textarea name="comment" maxlength="1000" placeholder="Share your experience (optional)"></textarea><button type="submit">Submit review</button><p id="reviewStatus" style="font-size:12px;color:#78869b;margin-top:8px"></p></form></section>`;document.body.appendChild(overlay);document.body.classList.add("app-detail-open");$("closeDetails").onclick=()=>{overlay.remove();document.body.classList.remove("app-detail-open");const u=new URL(location.href);u.searchParams.delete("app");history.pushState({},"",u)};$("detailsShare").onclick=()=>copyAppLink(id,a.name||"App");
+async function showDetails(id){const a=allApps.find(x=>x.id===id);if(!a)return;document.getElementById("appDetailsModal")?.remove();syncAppSeo(a);const targetUrl=appPath(a);if(location.pathname+location.search!==targetUrl){history.pushState({pienoraApp:id},"",targetUrl)}const icon=https(a.iconUrl),downloadUrl=mediafire(a.downloadUrl),onlineUrl=https(a.onlineUrl);let reviews=[];try{reviews=await fetchAppReviews(id)}catch(e){console.warn("Review query:",e)}const avg=reviews.length?reviews.reduce((n,r)=>n+(Number(r.rating)||0),0)/reviews.length:0;const shots=Array.isArray(a.screenshots)?a.screenshots.filter(https):[];const overlay=document.createElement("div");overlay.id="appDetailsModal";overlay.className="details-overlay";overlay.innerHTML=`<section class="details-panel" role="dialog" aria-modal="true"><button id="closeDetails" class="details-back">← Back to apps</button><div class="details-top"><img class="details-icon" src="${esc(icon)}" alt=""><div><h2>${esc(a.name)}</h2><p style="color:#78869b;margin-top:5px">${esc(a.developerName||"Developer")}</p><p style="color:#e6a400;margin-top:6px">★ <span id="detailsAverageRating">${avg?avg.toFixed(1):"New"}</span> <span id="detailsReviewCount" style="color:#78869b">(${reviews.length} reviews)</span></p></div></div><div class="details-stats" id="detailsStats"><div class="details-stat"><strong id="detailsDownloadCount">${Number(a.downloads||0).toLocaleString()}</strong><span>Download clicks</span></div><div class="details-stat"><strong id="detailsStatsRating">${avg?avg.toFixed(1)+" ★":"—"}</strong><span>Average rating</span></div><div class="details-stat"><strong id="detailsTotalReviews">${reviews.length}</strong><span>Reviews</span></div><button type="button" class="details-stat details-share" id="detailsShare"><strong>↗ Share</strong><span>Share app</span></button></div><p style="line-height:1.65;white-space:pre-wrap">${esc(a.description||"No description available.")}</p><p style="color:#78869b;font-size:13px;margin-top:12px">${esc(a.category||"Other")} · Version ${esc(a.version||"N/A")} · ${esc(a.packageName||"Package not specified")}</p>${shots.length?`<div class="details-shots">${shots.map(s=>`<img src="${esc(s)}" alt="App screenshot" loading="lazy">`).join("")}</div>`:""}${(downloadUrl||onlineUrl)?`<div class="details-access-actions">${downloadUrl?`<a class="details-download" id="downloadApp" href="${esc(downloadUrl)}" target="_blank" rel="noopener noreferrer">⬇ Download</a>`:''}${onlineUrl?`<button class="details-online" id="openOnlineApp" type="button">↗ Open Online</button>`:''}</div>`:'<p style="color:#78869b;margin-top:12px">Online or download link is not available yet.</p>'}<h3 style="margin:22px 0 10px">Ratings & reviews</h3><div id="reviewList">${reviews.length?reviews.map(r=>`<article class="review-item"><b>${esc(r.userName||"Pienora user")}</b> <span style="color:#e6a400">${"★".repeat(Math.max(1,Math.min(5,Number(r.rating)||1)))}</span><small style="color:#78869b"> · ${r.createdAt?.toDate?.().toLocaleDateString?.()||"Recently"}</small><p>${esc(r.comment||"")}</p></article>`).join(""):'<p style="color:#78869b">No reviews yet. Be the first to review.</p>'}</div><form id="reviewForm" class="review-form" style="margin-top:15px"><h4>Write a review</h4><select name="rating" required><option value="5">★★★★★ — Excellent</option><option value="4">★★★★ — Good</option><option value="3">★★★ — Average</option><option value="2">★★ — Poor</option><option value="1">★ — Very poor</option></select><textarea name="comment" maxlength="1000" placeholder="Share your experience (optional)"></textarea><button type="submit">Submit review</button><p id="reviewStatus" style="font-size:12px;color:#78869b;margin-top:8px"></p></form></section>`;document.body.appendChild(overlay);document.body.classList.add("app-detail-open");$("closeDetails").onclick=()=>{overlay.remove();document.body.classList.remove("app-detail-open");syncAppSeo(null);const backUrl=selectedCategory!=="All"?`/category/${catSlug(selectedCategory)}`:"/";history.pushState({},"",backUrl)};$("detailsShare").onclick=()=>copyAppLink(id,a.name||"App");
 $("openOnlineApp")?.addEventListener("click",()=>{
   const safeOnline=https(a.onlineUrl);
   if(!safeOnline)return;
@@ -175,13 +296,13 @@ $("navHome")?.addEventListener("click",e=>{e.preventDefault();closeSearchPage();
 $("searchPageInput")?.addEventListener("input",renderSearchPage);
 $("searchPageInput")?.addEventListener("keydown",e=>{if(e.key==="Escape")closeSearchPage()});
 document.querySelectorAll("[data-topic]").forEach(b=>b.addEventListener("click",()=>{const input=$("searchPageInput");if(input){input.value=b.dataset.topic;renderSearchPage()}}));
-$("searchInput")?.addEventListener("input",()=>{renderApps();showSuggestions()});
+$("searchInput")?.addEventListener("input",()=>{renderApps(true);showSuggestions()});
 $("searchInput")?.addEventListener("keydown",e=>{
   if(e.key==="Escape"){hideSuggestions();$("searchInput").blur();}
-  if(e.key==="Enter"){hideSuggestions();selectedCategory="All";document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x.dataset.category==="All"));renderApps();}
+  if(e.key==="Enter"){hideSuggestions();selectedCategory="All";document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x.dataset.category==="All"));renderApps(true);}
 });
-document.addEventListener("click",e=>{if(!e.target.closest(".search-box"))hideSuggestions()});$("sortSelect")?.addEventListener("change",renderApps);
-document.querySelectorAll(".category").forEach(b=>b.addEventListener("click",()=>{selectedCategory=b.dataset.category;document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x===b));renderApps()}));
+document.addEventListener("click",e=>{if(!e.target.closest(".search-box"))hideSuggestions()});$("sortSelect")?.addEventListener("change",()=>renderApps(true));
+document.querySelectorAll(".category").forEach(b=>b.addEventListener("click",()=>{selectedCategory=b.dataset.category;document.querySelectorAll(".category").forEach(x=>x.classList.toggle("active",x===b));renderApps(true)}));
 function openDeveloper(){if(!currentUser){openLogin();return}openDeveloperDashboard()}
 $("developerBtn")?.addEventListener("click",openDeveloper);$("navDeveloper")?.addEventListener("click",openDeveloper);
 $("loginBtn")?.addEventListener("click",()=>currentUser?logoutUser().catch(e=>alert(e.message)):openLogin());$("navAccount")?.addEventListener("click",()=>currentUser?logoutUser().catch(e=>alert(e.message)):openLogin());
@@ -189,4 +310,4 @@ watchAuth(user=>{currentUser=user;if($("loginBtn"))$("loginBtn").textContent=use
 loadApps();
 
 
-window.addEventListener("popstate",()=>{const id=new URLSearchParams(location.search).get("app");if(id&&allApps.some(a=>a.id===id)){showDetails(id)}else{document.getElementById("appDetailsModal")?.remove();document.body.classList.remove("app-detail-open")}});
+window.addEventListener("popstate",()=>{const match=findAppByParam(getInitialRouteParam());if(match){showDetails(match.id)}else{document.getElementById("appDetailsModal")?.remove();document.body.classList.remove("app-detail-open");syncAppSeo(null)}});
